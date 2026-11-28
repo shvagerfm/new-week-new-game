@@ -180,8 +180,8 @@ static func _table() -> Array:
 		{"n": 11, "rot": pulse(140, 0.8, 2.5), "ice": plates(3, 25, 0), "pre": even(3, 60)},
 		{"n": 11, "rot": c(180), "ice": plates(2, 60, 0), "pre": [90, 270]},
 		{"n": 12, "rot": rnd(100, 240, 0.5), "ice": plates(2, 40, 90), "pre": even(3, 0), "candies": [45, 225]},
-		{"n": 10, "rot": flip(180, 1.4), "ice": plates(3, 24, 30), "pre": even(3, 90)},
-		{"n": 13, "rot": rnd(100, 280), "ice": plates(4, 25, 0), "pre": even(3, 45), "candies": [100, 280]},
+		{"n": 9, "rot": flip(180, 1.4), "ice": plates(3, 20, 30), "pre": even(3, 90)},
+		{"n": 13, "rot": rnd(100, 280), "ice": plates(4, 21, 0), "pre": even(3, 45), "candies": [100, 280]},
 		{"n": 20, "rot": c(120), "ice": plates(1, 40, 0), "phases": [
 			{"at": 14, "rot": flip(160, 1.8), "ice": plates(2, 40, 0), "pre": even(2, 90)},
 			{"at": 7, "rot": rnd(100, 260, 0.5), "ice": plates(3, 35, 0), "pre": even(3, 60)},
@@ -208,7 +208,7 @@ static func _table() -> Array:
 		{"n": 12, "rot": pulse(170, 1.2, 2.4), "pulse": 0.12, "pre": even(4, 45), "candies": even(3, 0)},
 		{"n": 12, "rot": rnd(120, 280, 0.6), "ice": plates(3, 30, 0), "pre": even(3, 60)},
 		{"n": 13, "rot": flip(200, 1.3), "move": 60.0, "stars": even(3, 90), "pre": even(3, 30)},
-		{"n": 13, "rot": rnd(120, 300), "pulse": 0.12, "ice": plates(2, 35, 0), "pre": even(4, 45)},
+		{"n": 12, "rot": rnd(120, 300), "pulse": 0.1, "ice": plates(2, 30, 0), "pre": even(3, 45)},
 		{"n": 14, "rot": rnd(140, 300, 0.6), "move": 80.0, "stars": even(4, 0), "pre": even(4, 45), "candies": [20, 200]},
 		{"n": 25, "rot": c(140), "pulse": 0.08, "phases": [
 			{"at": 19, "rot": flip(180, 1.5), "pulse": 0.1, "ice": plates(2, 30, 0), "pre": even(2, 90)},
