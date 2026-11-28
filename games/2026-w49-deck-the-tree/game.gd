@@ -507,6 +507,9 @@ func predict_landing(check_ice := false) -> float:
 
 # ------------------------------------------------------------------ drawing
 
+var _xf := Transform2D.IDENTITY
+
+
 func _draw() -> void:
 	var vp := get_viewport_rect().size
 	var theme: Dictionary = THEMES.get(level.get("theme", "forest"), THEMES.forest)
@@ -517,8 +520,10 @@ func _draw() -> void:
 	if state == TRANSITION:
 		var k := ease(clampf(transition_t / 0.85, 0.0, 1.0), 2.0)
 		var target := Vector2(70, 250)
-		draw_set_transform(center.lerp(target, k) - center * (1.0 - k * 0.8), 0.0, Vector2.ONE * (1.0 - k * 0.8))
+		_xf = Transform2D(0.0, Vector2.ONE * (1.0 - k * 0.8), 0.0, center.lerp(target, k) - center * (1.0 - k * 0.8))
+		draw_set_transform_matrix(_xf)
 		_draw_tier(theme, center, radius)
+		_xf = Transform2D.IDENTITY
 		draw_set_transform(Vector2.ZERO)
 	else:
 		_draw_tier(theme, center, radius)
@@ -575,9 +580,9 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 		var d := _dir(s.a)
 		_draw_ornament(c + d * (r + STICK), d.angle(), s.color, false, c + d * (r - 8.0))
 	if tex:
-		draw_set_transform(c, rot, Vector2.ONE * (2.0 * r / tex.get_width()))
+		_push(c, rot, 2.0 * r / tex.get_width())
 		draw_texture(tex, -Vector2(tex.get_width(), tex.get_height()) * 0.5)
-		draw_set_transform(Vector2.ZERO)
+		_pop()
 	elif boss_top:
 		_draw_star_body(c, r)
 	else:
@@ -619,7 +624,7 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 	for a in candies:
 		_draw_candy(c + _dir(a) * (r + 6.0), a + rot)
 	for a in stars:
-		_draw_star(c + _dir(a) * (r + 4.0), 17.0, Color("ffd84a"), a + rot + PI * 0.5)
+		_draw_goal_star(c + _dir(a) * (r + 4.0), a + rot + PI * 0.5)
 
 
 func _draw_star_body(c: Vector2, r: float) -> void:
@@ -650,7 +655,32 @@ func _draw_star(at: Vector2, size: float, color: Color, ang: float) -> void:
 	draw_polyline(pts + PackedVector2Array([pts[0]]), color.darkened(0.35), 2.0)
 
 
+## Sprite transforms on top of the tier's own (it shrinks into the preview between tiers).
+func _push(at: Vector2, ang: float, sc := 1.0) -> void:
+	draw_set_transform_matrix(_xf * Transform2D(ang, Vector2(sc, sc), 0.0, at))
+
+
+func _pop() -> void:
+	draw_set_transform_matrix(_xf)
+
+
+func _draw_goal_star(at: Vector2, ang: float) -> void:
+	var tex := Art.tex("ui/goal_star")
+	if tex == null:
+		_draw_star(at, 17.0, Color("ffd84a"), ang)
+		return
+	_push(at, ang + PI * 0.5)
+	draw_texture_rect(tex, Rect2(-22, -22, 44, 44), false)
+	_pop()
+
+
 func _draw_candy(at: Vector2, ang: float) -> void:
+	var tex := Art.tex("ui/candy")
+	if tex:
+		_push(at, ang + PI * 0.5)
+		draw_texture_rect(tex, Rect2(-24, -24, 48, 48), false)
+		_pop()
+		return
 	var d := Vector2.from_angle(ang + PI * 0.5)
 	for sx in [-1.0, 1.0]:
 		draw_colored_polygon(PackedVector2Array([at + d * 10 * sx, at + d * 22 * sx + d.orthogonal() * 8,
@@ -666,9 +696,9 @@ func _draw_ornament(ball: Vector2, ang: float, color: Color, fire: bool, pin_fro
 	draw_line(pin_start, ball - d * BALL, Color("d8c27a"), 4.0)
 	draw_line(ball - d * BALL, ball - d * (BALL - 2.0), Color("8f7a3a"), 8.0)
 	if tex:
-		draw_set_transform(ball, ang - PI * 0.5, Vector2.ONE * (2.4 * BALL / tex.get_width()))
+		_push(ball, ang - PI * 0.5, 2.4 * BALL / tex.get_width())
 		draw_texture(tex, -Vector2(tex.get_width(), tex.get_height()) * 0.5, color)
-		draw_set_transform(Vector2.ZERO)
+		_pop()
 	else:
 		draw_circle(ball, BALL, color.darkened(0.25))
 		draw_circle(ball, BALL - 2.5, color)

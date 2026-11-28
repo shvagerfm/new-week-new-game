@@ -51,6 +51,8 @@ All ads go through the `Ads` autoload; a test ad stands in until an SDK is chose
 | `rotor.gd` | Spin programs: steady, reversing, pulsing, random |
 | `tree_art.gd`, `views.gd`, `quiver_view.gd` | The growing tree, the title/win tree, the ornaments-left column |
 | `art.gd`, `art/PROMPTS.md` | Optional PNG art and the ChatGPT prompts to make it |
+| `art/ui/`, `art/UI-PROMPTS.md` | Menu and UI skins (buttons, panel, ribbon, level nodes, booster icons, boss bar) and their prompts |
+| `fonts/` | Nunito ExtraBold (text) and Lobster (titles), both SIL Open Font License |
 | `ads/` | Rewarded ad wrapper, mock provider, template for a real SDK |
 | `sfx/make_sfx.py` | Generates the sound effects (`python3 sfx/make_sfx.py`, needs numpy) |
 | `save.gd`, `loc.gd` | Progress file and UA/EN strings |

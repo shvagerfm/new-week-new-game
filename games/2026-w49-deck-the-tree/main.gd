@@ -1,7 +1,8 @@
 extends Node
 ## Deck the Tree: screens and flow. The level itself is Game (game.gd).
 ##   title -> level map -> play (HUD) -> win / fail panel -> next level
-## All UI is built in code with one shared Theme.
+## All UI is built in code with one shared Theme. Skins come from art/ui/*.png
+## (see art/UI-PROMPTS.md); a missing file falls back to flat colours.
 
 const INTROS := {0: "tap_to_throw", 4: "intro_candies", 20: "intro_ice", 30: "intro_stars",
 	31: "intro_move", 40: "intro_pulse"}
@@ -11,6 +12,7 @@ var game: Game
 var sfx: Sfx
 var ui: CanvasLayer
 var theme_ui: Theme
+var title_font: Font
 var current := 0
 var screen := ""
 
@@ -22,13 +24,14 @@ var panel_layer: Control
 # hud parts
 var hud_level: Label
 var hud_time: Label
-var hud_boss: ProgressBar
+var hud_boss: BossBar
 var hud_boss_name: Label
 var hud_quiver: Control
 var pause_btn: Button
 var booster_btns := {}
 var popup_label: Label
 var intro_label: Label
+var hand: TextureRect
 var map_grid: VBoxContainer
 var _last_reward := ""
 
@@ -76,17 +79,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and event.pressed:
 		if not panel_layer.get_children().is_empty() or _on_button(event.position):
 			return
-		game.throw()
+		_throw()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_SPACE, KEY_UP, KEY_W:
 				if panel_layer.get_children().is_empty():
-					game.throw()
+					_throw()
 			KEY_ESCAPE, KEY_P:
 				_toggle_pause()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 				var k: String = Save.BOOSTERS[event.keycode - KEY_1]
 				_on_booster(k)
+
+
+func _throw() -> void:
+	hand.hide()
+	game.throw()
 
 
 func _on_button(pos: Vector2) -> bool:
@@ -101,43 +109,80 @@ func _on_button(pos: Vector2) -> bool:
 
 func _build_title() -> Control:
 	var root := _full_control()
-	var tree_view := TreeView.new()
-	tree_view.set_anchors_preset(Control.PRESET_FULL_RECT)
-	tree_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tree_view.title_mode = true
-	root.add_child(tree_view)
+	if _ui("bg_menu"):
+		root.add_child(_bg("bg_menu"))
+		var tree := _tex_rect("menu_tree")
+		tree.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tree.offset_top = 300
+		tree.offset_bottom = -440
+		root.add_child(tree)
+		var elf := TextureRect.new()
+		elf.texture = Art.tex("elf")
+		elf.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		elf.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+		elf.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		elf.position = Vector2(500, 600)
+		elf.size = Vector2(160, 240)
+		root.add_child(elf)
+	else:
+		var tree_view := TreeView.new()
+		tree_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tree_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tree_view.title_mode = true
+		root.add_child(tree_view)
+	# the logo: a snowy plate with the name on it
+	var logo := Control.new()
+	logo.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	logo.offset_top = 46
+	logo.offset_bottom = 336
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(logo)
+	if _ui("logo_plate"):
+		var plate := _tex_rect("logo_plate")
+		plate.set_anchors_preset(Control.PRESET_FULL_RECT)
+		logo.add_child(plate)
+	var title := _label(Loc.t("title"), 64)
+	title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title.offset_top = 92
+	title.offset_bottom = -64
+	title.offset_left = 110
+	title.offset_right = -110
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	if title_font:
+		title.add_theme_font_override("font", title_font)
+	title.add_theme_color_override("font_color", Color("fff4dc"))
+	title.add_theme_color_override("font_outline_color", Color("6e0f16"))
+	title.add_theme_constant_override("outline_size", 14)
+	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.35))
+	title.add_theme_constant_override("shadow_offset_y", 5)
+	logo.add_child(title)
+	# buttons on the snow
 	var box := VBoxContainer.new()
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	box.add_theme_constant_override("separation", 22)
+	box.add_theme_constant_override("separation", 20)
 	box.alignment = BoxContainer.ALIGNMENT_END
-	box.offset_bottom = -90
-	box.offset_left = 120
-	box.offset_right = -120
+	box.offset_bottom = -70
+	box.offset_left = 110
+	box.offset_right = -110
 	root.add_child(box)
-	var title := _label(Loc.t("title"), 72)
-	title.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	title.offset_top = 70
-	title.offset_bottom = 190
-	title.add_theme_color_override("font_outline_color", Color("1b2a1d"))
-	title.add_theme_constant_override("outline_size", 14)
-	root.add_child(title)
-	var play := _button(Loc.t("play"), 48)
-	play.custom_minimum_size.y = 120
+	var play := _button(Loc.t("play"), 52, "", "icon_play")
+	play.custom_minimum_size.y = 124
 	play.pressed.connect(func(): _start_level(mini(save.unlocked - 1, Levels.COUNT - 1)))
 	box.add_child(play)
-	var lv := _button(Loc.t("levels"), 38)
+	var lv := _button(Loc.t("levels"), 38, "Green")
+	lv.custom_minimum_size.y = 100
 	lv.pressed.connect(_show_map)
 	box.add_child(lv)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 22)
+	row.add_theme_constant_override("separation", 20)
 	box.add_child(row)
-	var snd := _button(Loc.t("sound_off") if save.muted else Loc.t("sound_on"), 34)
-	snd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var snd := _round_button("icon_sound_off" if save.muted else "icon_sound_on", 100)
 	snd.pressed.connect(func():
 		_set_muted(not save.muted)
-		snd.text = Loc.t("sound_off") if save.muted else Loc.t("sound_on"))
+		snd.icon = _ui("icon_sound_off" if save.muted else "icon_sound_on"))
 	row.add_child(snd)
-	var lang := _button(Loc.t("lang"), 34)
+	var lang := _button(Loc.t("lang"), 34, "Green", "icon_lang")
+	lang.custom_minimum_size.y = 100
 	lang.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lang.pressed.connect(func():
 		save.lang = "en" if save.lang == "uk" else "uk"
@@ -163,39 +208,55 @@ func _show_title() -> void:
 
 func _build_map() -> Control:
 	var root := _full_control()
-	var bg := ColorRect.new()
-	bg.color = Color(0.04, 0.06, 0.12, 0.82)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(bg)
+	if _ui("bg_map"):
+		root.add_child(_bg("bg_map"))
+	var shade := ColorRect.new()
+	shade.color = Color(0.02, 0.05, 0.14, 0.25 if _ui("bg_map") else 0.82)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
 	var top := HBoxContainer.new()
 	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top.offset_top = 40
-	top.offset_bottom = 130
-	top.offset_left = 30
-	top.offset_right = -30
+	top.offset_top = 36
+	top.offset_bottom = 136
+	top.offset_left = 26
+	top.offset_right = -26
+	top.add_theme_constant_override("separation", 10)
 	root.add_child(top)
-	var back := _button("←", 40)
-	back.custom_minimum_size = Vector2(100, 88)
+	var back := _round_button("icon_back", 100)
 	back.pressed.connect(_show_title)
 	top.add_child(back)
-	var t := _label(Loc.t("levels"), 48)
+	var t := _label(Loc.t("levels"), 52)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if title_font:
+		t.add_theme_font_override("font", title_font)
+	_outline(t, 12)
 	top.add_child(t)
-	var stars_lbl := _label("", 34)
+	var stars := HBoxContainer.new()
+	stars.custom_minimum_size.x = 150
+	stars.alignment = BoxContainer.ALIGNMENT_END
+	stars.add_theme_constant_override("separation", 6)
+	top.add_child(stars)
+	var si := _tex_rect("star_small", Vector2(52, 52))
+	si.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stars.add_child(si)
+	var stars_lbl := _label("", 36)
 	stars_lbl.name = "Stars"
-	stars_lbl.custom_minimum_size.x = 140
-	top.add_child(stars_lbl)
+	stars_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	stars_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_outline(stars_lbl, 10)
+	stars.add_child(stars_lbl)
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.offset_top = 150
-	scroll.offset_left = 30
-	scroll.offset_right = -30
-	scroll.offset_bottom = -30
+	scroll.offset_left = 24
+	scroll.offset_right = -24
+	scroll.offset_bottom = -20
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	root.add_child(scroll)
 	map_grid = VBoxContainer.new()
 	map_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	map_grid.add_theme_constant_override("separation", 14)
+	map_grid.add_theme_constant_override("separation", 10)
 	scroll.add_child(map_grid)
 	return root
 
@@ -203,32 +264,65 @@ func _build_map() -> Control:
 func _fill_map() -> void:
 	for c in map_grid.get_children():
 		c.queue_free()
-	(map_screen.find_child("Stars", true, false) as Label).text = "★ %d" % save.total_stars()
+	(map_screen.find_child("Stars", true, false) as Label).text = "%d" % save.total_stars()
 	for w in Levels.WORLDS.size():
-		var head := _label(Loc.t(Levels.WORLDS[w].key), 36)
-		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		head.add_theme_color_override("font_color", Color("ffd25e"))
-		map_grid.add_child(head)
+		map_grid.add_child(_ribbon(Loc.t(Levels.WORLDS[w].key), 32, 120))
 		var grid := GridContainer.new()
 		grid.columns = 5
-		grid.add_theme_constant_override("h_separation", 12)
-		grid.add_theme_constant_override("v_separation", 12)
+		grid.add_theme_constant_override("h_separation", 14)
+		grid.add_theme_constant_override("v_separation", 8)
 		map_grid.add_child(grid)
 		for k in 10:
-			var i := w * 10 + k
-			var open := i < save.unlocked
-			var s: int = save.stars.get(i, 0)
-			var txt := "%d" % (i + 1)
-			if Levels.is_boss(i):
-				txt = "★%d" % (i + 1)
-			txt += "\n" + ("·  ·  ·" if not open else "★".repeat(s) + "☆".repeat(3 - s))
-			var b := _button(txt, 26)
-			b.custom_minimum_size = Vector2(118, 110)
-			b.disabled = not open
-			if Levels.is_boss(i):
-				b.add_theme_color_override("font_color", Color("ffd25e"))
-			b.pressed.connect(_start_level.bind(i))
-			grid.add_child(b)
+			grid.add_child(_map_node(w * 10 + k))
+
+
+func _map_node(i: int) -> Control:
+	var open := i < save.unlocked
+	var boss := Levels.is_boss(i)
+	var cell := VBoxContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_constant_override("separation", -10)
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(116, 116)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.disabled = not open
+	b.add_theme_font_size_override("font_size", 36)
+	_outline(b, 9)
+	b.add_theme_color_override("font_disabled_color", Color.WHITE)
+	var tex := "node_open"
+	if not open:
+		tex = "node_locked"
+	elif boss:
+		tex = "node_boss"
+	elif i == save.unlocked - 1:
+		tex = "node_current"
+	if _ui(tex):
+		for st in ["normal", "hover", "pressed", "disabled", "focus"]:
+			var sb := _box_tex(tex, [0, 0, 0, 0], [30, 34, 30, 14],
+				Color(0.85, 0.85, 0.85) if st == "pressed" else Color.WHITE)
+			b.add_theme_stylebox_override(st, sb)
+	if open:
+		b.text = "%d" % (i + 1)
+	else:
+		b.icon = _ui("icon_lock")
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.modulate = Color(1, 1, 1, 0.85)
+	b.pressed.connect(func(): sfx.play("click"))
+	b.pressed.connect(_start_level.bind(i))
+	cell.add_child(b)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", -4)
+	row.custom_minimum_size.y = 36
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if open:
+		var s: int = save.stars.get(i, 0)
+		for k in 3:
+			row.add_child(_tex_rect("star_small" if k < s else "star_small_empty", Vector2(36, 36)))
+	cell.add_child(row)
+	return cell
 
 
 func _show_map() -> void:
@@ -245,45 +339,52 @@ func _show_map() -> void:
 func _build_hud() -> Control:
 	var root := _full_control()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pause_btn = _button("❚❚", 34)
-	pause_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	pause_btn.position = Vector2(24, 40)
-	pause_btn.size = Vector2(88, 88)
+	pause_btn = _round_button("icon_pause", 96)
+	pause_btn.position = Vector2(22, 36)
+	pause_btn.size = Vector2(96, 96)
 	pause_btn.pressed.connect(_toggle_pause)
 	root.add_child(pause_btn)
-	hud_level = _label("", 36)
+	if _ui("hud_plate"):
+		var plate := NinePatchRect.new()
+		plate.texture = _ui("hud_plate")
+		plate.patch_margin_left = 30
+		plate.patch_margin_right = 30
+		plate.patch_margin_top = 22
+		plate.patch_margin_bottom = 12
+		plate.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		plate.offset_left = -215
+		plate.offset_right = 215
+		plate.offset_top = 38
+		plate.offset_bottom = 104
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(plate)
+	hud_level = _label("", 32)
 	hud_level.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	hud_level.offset_top = 40
-	hud_level.offset_bottom = 90
-	hud_level.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_level.offset_top = 46
+	hud_level.offset_bottom = 100
+	_outline(hud_level, 6)
 	root.add_child(hud_level)
-	hud_time = _label("", 28)
+	hud_time = _label("", 26)
 	hud_time.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	hud_time.offset_top = 88
-	hud_time.offset_bottom = 128
-	hud_time.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	hud_time.offset_top = 104
+	hud_time.offset_bottom = 140
+	hud_time.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	_outline(hud_time, 6)
 	root.add_child(hud_time)
 	hud_boss_name = _label("", 26)
 	hud_boss_name.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	hud_boss_name.offset_top = 134
-	hud_boss_name.offset_bottom = 168
+	hud_boss_name.offset_top = 140
+	hud_boss_name.offset_bottom = 174
 	hud_boss_name.add_theme_color_override("font_color", Color("ffd25e"))
+	_outline(hud_boss_name, 7)
 	root.add_child(hud_boss_name)
-	hud_boss = ProgressBar.new()
-	hud_boss.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	hud_boss = BossBar.new()
+	hud_boss.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	hud_boss.offset_left = -220
+	hud_boss.offset_right = 220
 	hud_boss.offset_top = 170
-	hud_boss.offset_bottom = 194
-	hud_boss.offset_left = 180
-	hud_boss.offset_right = -180
-	hud_boss.show_percentage = false
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color("ff5a4e")
-	fill.set_corner_radius_all(10)
-	var bgs := StyleBoxFlat.new()
-	bgs.bg_color = Color(0, 0, 0, 0.45)
-	bgs.set_corner_radius_all(10)
-	hud_boss.add_theme_stylebox_override("fill", fill)
-	hud_boss.add_theme_stylebox_override("background", bgs)
+	hud_boss.offset_bottom = 252
+	hud_boss.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hud_boss)
 	hud_quiver = QuiverView.new()
 	hud_quiver.game = game
@@ -292,17 +393,16 @@ func _build_hud() -> Control:
 	root.add_child(hud_quiver)
 	var bar := HBoxContainer.new()
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bar.offset_top = -104
-	bar.offset_bottom = -16
+	bar.offset_top = -132
+	bar.offset_bottom = -14
 	bar.offset_left = 14
 	bar.offset_right = -14
-	bar.add_theme_constant_override("separation", 10)
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 16)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bar)
 	for k in Save.BOOSTERS:
-		var b := _button("", 21)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.tooltip_text = Loc.t("tip_" + k)
+		var b := _booster_button(k)
 		b.pressed.connect(_on_booster.bind(k))
 		bar.add_child(b)
 		booster_btns[k] = b
@@ -316,13 +416,66 @@ func _build_hud() -> Control:
 	root.add_child(popup_label)
 	intro_label = _label("", 34)
 	intro_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	intro_label.offset_top = -420
-	intro_label.offset_bottom = -330
+	intro_label.offset_top = -440
+	intro_label.offset_bottom = -350
 	intro_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	intro_label.add_theme_constant_override("outline_size", 10)
 	intro_label.modulate.a = 0.0
 	root.add_child(intro_label)
+	# the tutorial hand on level 1, until the first throw
+	hand = _tex_rect("hand", Vector2(150, 142))
+	hand.position = Vector2(400, 700)
+	hand.size = Vector2(150, 142)
+	hand.hide()
+	root.add_child(hand)
+	var tw := hand.create_tween().set_loops()
+	tw.tween_property(hand, "position", Vector2(390, 720), 0.35).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(hand, "scale", Vector2(0.9, 0.9), 0.12)
+	tw.tween_property(hand, "scale", Vector2.ONE, 0.12)
+	tw.tween_property(hand, "position", Vector2(400, 700), 0.4).set_trans(Tween.TRANS_SINE)
 	return root
+
+
+func _booster_button(k: String) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.theme_type_variation = "Slot"
+	b.custom_minimum_size = Vector2(118, 118)
+	b.icon = _ui("booster_" + k)
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.tooltip_text = Loc.t("tip_" + k)
+	if b.icon == null:
+		b.text = Loc.t(k)
+		b.add_theme_font_size_override("font_size", 20)
+	b.pressed.connect(func(): sfx.play("click"))
+	var badge := _label("", 22)
+	badge.name = "Badge"
+	var bs := StyleBoxFlat.new()
+	bs.bg_color = Color("d4282f")
+	bs.set_corner_radius_all(18)
+	bs.border_color = Color("ffd25e")
+	bs.set_border_width_all(3)
+	bs.content_margin_left = 9
+	bs.content_margin_right = 9
+	badge.add_theme_stylebox_override("normal", bs)
+	badge.autowrap_mode = TextServer.AUTOWRAP_OFF
+	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	badge.offset_left = -40
+	badge.offset_top = -38
+	badge.offset_right = 2
+	badge.offset_bottom = 0
+	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	b.add_child(badge)
+	var ad := _tex_rect("icon_ad", Vector2(44, 44))
+	ad.name = "Ad"
+	ad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	ad.offset_left = -46
+	ad.offset_top = -40
+	ad.offset_right = 2
+	ad.offset_bottom = 2
+	b.add_child(ad)
+	return b
 
 
 func _process(_delta: float) -> void:
@@ -351,9 +504,19 @@ func _refresh_hud() -> void:
 		var used: bool = game.used_boosters.has(k)
 		var active: bool = (k == "shield" and game.shield) or (k == "fire" and game.fire_next) \
 			or (k == "slow" and game.slow_t > 0.0) or (k == "aim" and game.aim_t > 0.0)
-		b.text = "%s\n%s" % [Loc.t(k), ("✓" if active else ("×%d" % count if count > 0 else "▶"))]
+		var badge: Label = b.get_node("Badge")
+		var ad: Control = b.get_node("Ad")
+		var by_ad := count <= 0 and not active and not used
+		badge.text = "✓" if active or used else "%d" % count
+		badge.visible = not by_ad
+		ad.visible = by_ad
 		b.disabled = used or game.state != Game.PLAYING or (count <= 0 and not Ads.is_rewarded_ready())
-		b.modulate = Color(1, 1, 1, 1) if not active else Color(0.7, 1.0, 0.7)
+		if active:
+			b.modulate = Color(0.75, 1.0, 0.75)
+		elif b.disabled:
+			b.modulate = Color(1, 1, 1, 0.5)
+		else:
+			b.modulate = Color.WHITE
 	hud_quiver.queue_redraw()
 
 
@@ -396,7 +559,7 @@ func _start_level(i: int) -> void:
 	hud.show()
 	game.start(i)
 	_refresh_hud()
-	sfx.play("click")
+	hand.visible = i == 0
 	var intro := ""
 	if INTROS.has(i):
 		intro = Loc.t(INTROS[i])
@@ -430,17 +593,46 @@ func _on_won(time: float, all_candies: bool) -> void:
 
 
 func _show_win(s: int, time: float, prev_best: float) -> void:
-	var p := _panel()
+	var p := _panel(Loc.t("win"))
 	var box: VBoxContainer = p.get_meta("box")
-	box.add_child(_label(Loc.t("win"), 46))
+	# the finished tree, with a slow golden burst behind it
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(0, 340)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(holder)
+	if _ui("win_burst"):
+		var burst := _tex_rect("win_burst")
+		burst.size = Vector2(440, 440)
+		burst.pivot_offset = Vector2(220, 220)
+		burst.modulate.a = 0.85
+		holder.add_child(burst)
+		holder.resized.connect(func(): burst.position = holder.size * 0.5 - burst.size * 0.5)
+		var spin := burst.create_tween().set_loops()
+		spin.tween_property(burst, "rotation", TAU, 14.0).from(0.0)
 	var tv := TreeView.new()
-	tv.custom_minimum_size = Vector2(0, 390)
+	tv.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.level = game.level
 	tv.done = game.done_tiers
-	box.add_child(tv)
-	var st := _label("★".repeat(s) + "☆".repeat(3 - s), 64)
-	st.add_theme_color_override("font_color", Color("ffd84a"))
-	box.add_child(st)
+	holder.add_child(tv)
+	# three stars that pop in one by one
+	var row_s := HBoxContainer.new()
+	row_s.alignment = BoxContainer.ALIGNMENT_CENTER
+	row_s.add_theme_constant_override("separation", 4)
+	box.add_child(row_s)
+	for k in 3:
+		var big := 124.0 if k == 1 else 104.0
+		var st := _tex_rect("star_big" if k < s else "star_big_empty", Vector2(big, big))
+		st.pivot_offset = Vector2(big, big) * 0.5
+		st.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if k == 1 else Control.SIZE_SHRINK_END
+		row_s.add_child(st)
+		if k < s:
+			st.scale = Vector2.ZERO
+			var tw := st.create_tween()
+			tw.tween_interval(0.25 + 0.3 * k)
+			tw.tween_property(st, "scale", Vector2.ONE * 1.25, 0.16).set_trans(Tween.TRANS_BACK)
+			tw.tween_property(st, "scale", Vector2.ONE, 0.12)
+			tw.tween_callback(func(): sfx.play("click"))
 	var tl := Loc.t("time") % time
 	if prev_best < 1e8:
 		tl += "   " + Loc.t("best") % minf(prev_best, time)
@@ -449,18 +641,25 @@ func _show_win(s: int, time: float, prev_best: float) -> void:
 		var amount := 2 if Levels.is_boss(current) else 1
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 16)
-		var rl := _label("%s %s +%d" % [Loc.t("reward"), Loc.t(_last_reward), amount], 30)
+		row.add_theme_constant_override("separation", 12)
+		var rt := _label(Loc.t("reward"), 28)
+		rt.autowrap_mode = TextServer.AUTOWRAP_OFF
+		row.add_child(rt)
+		row.add_child(_tex_rect("booster_" + _last_reward, Vector2(64, 64)))
+		var rl := _label("+%d" % amount, 32)
+		rl.autowrap_mode = TextServer.AUTOWRAP_OFF
 		row.add_child(rl)
 		if Ads.is_rewarded_ready():
-			var dbl := _button(Loc.t("double_ad"), 28)
+			var dbl := _button(Loc.t("double_ad"), 30, "Gold", "icon_ad")
+			dbl.custom_minimum_size = Vector2(170, 84)
+			dbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			var reward := _last_reward
 			dbl.pressed.connect(func():
 				dbl.disabled = true
 				if await Ads.show_rewarded("double_reward"):
 					save.boosters[reward] += amount
 					save.save_file()
-					rl.text = "%s %s +%d" % [Loc.t("reward"), Loc.t(reward), amount * 2]
+					rl.text = "+%d" % (amount * 2)
 					dbl.queue_free()
 				else:
 					dbl.disabled = false)
@@ -469,34 +668,49 @@ func _show_win(s: int, time: float, prev_best: float) -> void:
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 14)
 	box.add_child(row2)
-	var menu := _button(Loc.t("menu"), 30)
+	var menu := _button(Loc.t("menu"), 30, "Green", "icon_home")
 	menu.pressed.connect(_show_map)
-	var retry := _button(Loc.t("retry"), 30)
+	var retry := _button(Loc.t("retry"), 30, "Green", "icon_retry")
 	retry.pressed.connect(_start_level.bind(current))
 	for b in [menu, retry]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row2.add_child(b)
 	if current + 1 < Levels.COUNT:
-		var nxt := _button(Loc.t("next"), 40)
-		nxt.custom_minimum_size.y = 104
+		var nxt := _button(Loc.t("next"), 42, "", "icon_next")
+		nxt.custom_minimum_size.y = 108
+		nxt.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		nxt.pressed.connect(_start_level.bind(current + 1))
 		box.add_child(nxt)
+	var conf := Confetti.new()
+	conf.set_anchors_preset(Control.PRESET_FULL_RECT)
+	conf.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(conf)
 	_refresh_hud()
 
 
 func _on_failed(reason: String) -> void:
-	var p := _panel()
+	var p := _panel(Loc.t("level_n") % (current + 1))
 	var box: VBoxContainer = p.get_meta("box")
 	var key := "fail"
 	if reason == "ice":
 		key = "fail_ice"
 	elif reason == "stars":
 		key = "fail_stars"
-	box.add_child(_label(Loc.t(key), 40))
-	box.add_child(_label(Loc.t("level_n") % (current + 1) + "  ·  " + Loc.t("tier") % [game.tier_index + 1, game.level.tiers.size()], 30))
+	if _ui("fail_ornament"):
+		var broken := _tex_rect("fail_ornament", Vector2(0, 190))
+		broken.resized.connect(func(): broken.pivot_offset = broken.size * 0.5)
+		box.add_child(broken)
+		broken.rotation = -0.12
+		var tw := broken.create_tween().set_loops(3)
+		tw.tween_property(broken, "rotation", 0.12, 0.09)
+		tw.tween_property(broken, "rotation", -0.12, 0.09)
+	var fl := _label(Loc.t(key), 38)
+	fl.add_theme_color_override("font_color", Color("ffb3ad"))
+	box.add_child(fl)
+	box.add_child(_label(Loc.t("tier") % [game.tier_index + 1, game.level.tiers.size()], 28))
 	if not game.continued and Ads.is_rewarded_ready():
-		var cont := _button(Loc.t("continue_ad"), 40)
-		cont.custom_minimum_size.y = 104
+		var cont := _button(Loc.t("continue_ad"), 40, "Gold", "icon_ad")
+		cont.custom_minimum_size.y = 108
 		cont.pressed.connect(func():
 			cont.disabled = true
 			if await Ads.show_rewarded("continue"):
@@ -505,11 +719,11 @@ func _on_failed(reason: String) -> void:
 			else:
 				cont.disabled = false)
 		box.add_child(cont)
-	var retry := _button(Loc.t("retry"), 36)
-	retry.custom_minimum_size.y = 96
+	var retry := _button(Loc.t("retry"), 36, "", "icon_retry")
+	retry.custom_minimum_size.y = 100
 	retry.pressed.connect(_start_level.bind(current))
 	box.add_child(retry)
-	var menu := _button(Loc.t("menu"), 30)
+	var menu := _button(Loc.t("menu"), 30, "Green", "icon_home")
 	menu.pressed.connect(_show_map)
 	box.add_child(menu)
 
@@ -524,24 +738,25 @@ func _toggle_pause() -> void:
 	if not panel_layer.get_children().is_empty() or game.state != Game.PLAYING:
 		return
 	get_tree().paused = true
-	var p := _panel()
+	var p := _panel(Loc.t("paused"))
 	var box: VBoxContainer = p.get_meta("box")
-	box.add_child(_label(Loc.t("paused"), 48))
-	var resume := _button(Loc.t("resume"), 40)
-	resume.custom_minimum_size.y = 104
+	var resume := _button(Loc.t("resume"), 40, "", "icon_play")
+	resume.custom_minimum_size.y = 108
 	resume.pressed.connect(_toggle_pause)
 	box.add_child(resume)
-	var retry := _button(Loc.t("retry"), 32)
+	var retry := _button(Loc.t("retry"), 32, "Green", "icon_retry")
 	retry.pressed.connect(func():
 		get_tree().paused = false
 		_start_level(current))
 	box.add_child(retry)
-	var snd := _button(Loc.t("sound_off") if save.muted else Loc.t("sound_on"), 32)
+	var snd := _button(Loc.t("sound_off") if save.muted else Loc.t("sound_on"), 30, "Green",
+		"icon_sound_off" if save.muted else "icon_sound_on")
 	snd.pressed.connect(func():
 		_set_muted(not save.muted)
-		snd.text = Loc.t("sound_off") if save.muted else Loc.t("sound_on"))
+		snd.text = Loc.t("sound_off") if save.muted else Loc.t("sound_on")
+		snd.icon = _ui("icon_sound_off" if save.muted else "icon_sound_on"))
 	box.add_child(snd)
-	var menu := _button(Loc.t("menu"), 32)
+	var menu := _button(Loc.t("menu"), 32, "Green", "icon_home")
 	menu.pressed.connect(func():
 		get_tree().paused = false
 		_show_map())
@@ -563,7 +778,7 @@ func _set_muted(m: bool) -> void:
 
 # ------------------------------------------------------------------ helpers
 
-func _panel() -> Control:
+func _panel(title := "") -> Control:
 	_clear_panels()
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.55)
@@ -572,13 +787,15 @@ func _panel() -> Control:
 	panel_layer.add_child(dim)
 	var pc := PanelContainer.new()
 	pc.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	pc.custom_minimum_size = Vector2(600, 0)
+	pc.custom_minimum_size = Vector2(620, 0)
 	pc.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	pc.grow_vertical = Control.GROW_DIRECTION_BOTH
 	dim.add_child(pc)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
+	box.add_theme_constant_override("separation", 16)
 	pc.add_child(box)
+	if title != "":
+		box.add_child(_ribbon(title, 38, 128))
 	dim.set_meta("box", box)
 	pc.scale = Vector2.ONE * 0.9
 	pc.modulate.a = 0.0
@@ -587,6 +804,27 @@ func _panel() -> Control:
 	tw.parallel().tween_property(pc, "scale", Vector2.ONE, 0.18)
 	pc.resized.connect(func(): pc.pivot_offset = pc.size * 0.5)
 	return dim
+
+
+## A red ribbon with a title on it (panel headers, world names on the map).
+func _ribbon(text: String, size: int, height: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(0, height)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _ui("ribbon"):
+		var r := _tex_rect("ribbon")
+		r.set_anchors_preset(Control.PRESET_FULL_RECT)
+		c.add_child(r)
+	var l := _label(text, size)
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	# the ribbon's front band sits a bit below the middle, under the snow
+	l.offset_top = height * 0.2
+	l.offset_bottom = -height * 0.1
+	l.add_theme_color_override("font_outline_color", Color("6e0f16"))
+	l.add_theme_constant_override("outline_size", 9)
+	c.add_child(l)
+	return c
 
 
 func _clear_panels() -> void:
@@ -614,19 +852,90 @@ func _label(text: String, size: int) -> Label:
 	return l
 
 
-func _button(text: String, size: int) -> Button:
+func _outline(c: Control, size: int) -> void:
+	c.add_theme_color_override("font_outline_color", Color("0b1730"))
+	c.add_theme_constant_override("outline_size", size)
+
+
+## variant: "" (red), "Green", "Gold". icon: a file in art/ui without .png.
+func _button(text: String, size: int, variant := "", icon := "") -> Button:
 	var b := Button.new()
 	b.text = text
+	b.theme_type_variation = variant
 	b.add_theme_font_size_override("font_size", size)
-	b.custom_minimum_size = Vector2(0, 84)
+	b.custom_minimum_size = Vector2(0, 88)
 	b.focus_mode = Control.FOCUS_NONE
+	if icon != "" and _ui(icon):
+		b.icon = _ui(icon)
+		b.add_theme_constant_override("icon_max_width", int(size * 1.15))
 	b.pressed.connect(func(): sfx.play("click"))
 	return b
+
+
+func _round_button(icon: String, side: float) -> Button:
+	var b := Button.new()
+	b.theme_type_variation = "Round"
+	b.custom_minimum_size = Vector2(side, side)
+	b.focus_mode = Control.FOCUS_NONE
+	b.icon = _ui(icon)
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if b.icon == null:
+		b.text = {"icon_back": "←", "icon_pause": "❚❚"}.get(icon, "•")
+	b.pressed.connect(func(): sfx.play("click"))
+	return b
+
+
+func _ui(name: String) -> Texture2D:
+	return Art.tex("ui/" + name)
+
+
+func _tex_rect(name: String, min_size := Vector2.ZERO) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = _ui(name)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = min_size
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+func _bg(name: String) -> TextureRect:
+	var t := _tex_rect(name)
+	t.set_anchors_preset(Control.PRESET_FULL_RECT)
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	return t
+
+
+## A 9-slice skin from art/ui. m = texture margins, c = content margins (l, t, r, b).
+func _box_tex(name: String, m: Array, c: Array, mod := Color.WHITE) -> StyleBoxTexture:
+	var t := _ui(name)
+	if t == null:
+		return null
+	var s := StyleBoxTexture.new()
+	s.texture = t
+	s.texture_margin_left = m[0]
+	s.texture_margin_top = m[1]
+	s.texture_margin_right = m[2]
+	s.texture_margin_bottom = m[3]
+	s.content_margin_left = c[0]
+	s.content_margin_top = c[1]
+	s.content_margin_right = c[2]
+	s.content_margin_bottom = c[3]
+	s.modulate_color = mod
+	return s
 
 
 func _make_theme() -> Theme:
 	var th := Theme.new()
 	th.default_font_size = 30
+	var body: FontFile = load("res://fonts/Nunito-ExtraBold.ttf") if ResourceLoader.exists("res://fonts/Nunito-ExtraBold.ttf") else null
+	if body:
+		body.fallbacks = [ThemeDB.fallback_font]
+		th.default_font = body
+	title_font = load("res://fonts/Lobster-Regular.ttf") if ResourceLoader.exists("res://fonts/Lobster-Regular.ttf") else null
+	if title_font:
+		(title_font as FontFile).fallbacks = [body if body else ThemeDB.fallback_font]
 	var mk := func(c: Color, border: Color) -> StyleBoxFlat:
 		var s := StyleBoxFlat.new()
 		s.bg_color = c
@@ -645,18 +954,131 @@ func _make_theme() -> Theme:
 	th.set_stylebox("disabled", "Button", mk.call(Color(0.35, 0.35, 0.4, 0.8), Color(0.2, 0.2, 0.25, 0.8)))
 	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	th.set_color("font_color", "Button", Color("fff7ec"))
-	th.set_color("font_disabled_color", "Button", Color(1, 1, 1, 0.45))
+	th.set_color("font_disabled_color", "Button", Color(1, 1, 1, 0.6))
 	th.set_color("font_hover_color", "Button", Color("ffffff"))
 	th.set_color("font_pressed_color", "Button", Color("ffe9c9"))
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color("13263a")
-	panel.set_corner_radius_all(30)
-	panel.border_color = Color("ffd25e")
-	panel.set_border_width_all(4)
-	panel.content_margin_left = 34
-	panel.content_margin_right = 34
-	panel.content_margin_top = 30
-	panel.content_margin_bottom = 30
+	th.set_color("font_outline_color", "Button", Color(0.25, 0.04, 0.06, 0.75))
+	th.set_constant("outline_size", "Button", 7)
+	th.set_constant("h_separation", "Button", 14)
+	# textured skins: the pill buttons have snow on the left, so the left edge keeps more
+	var skins := {"Button": "btn_red", "Green": "btn_green", "Gold": "btn_gold"}
+	for type in skins:
+		if type != "Button":
+			th.set_type_variation(type, "Button")
+		var m := [56, 40, 46, 40]
+		var c := [30, 14, 30, 20]
+		var n: StyleBox = _box_tex(skins[type], m, c)
+		if n == null:
+			continue
+		th.set_stylebox("normal", type, n)
+		th.set_stylebox("hover", type, _box_tex(skins[type], m, c, Color(1.08, 1.08, 1.08)))
+		th.set_stylebox("pressed", type, _box_tex(skins[type], m, [30, 18, 30, 16], Color(0.82, 0.82, 0.82)))
+		var dis: StyleBox = _box_tex("btn_disabled", m, c)
+		if dis:
+			th.set_stylebox("disabled", type, dis)
+		th.set_stylebox("focus", type, StyleBoxEmpty.new())
+	th.set_color("font_outline_color", "Green", Color(0.03, 0.2, 0.08, 0.8))
+	th.set_color("font_color", "Gold", Color("5a2a00"))
+	th.set_color("font_hover_color", "Gold", Color("5a2a00"))
+	th.set_color("font_pressed_color", "Gold", Color("5a2a00"))
+	th.set_color("font_outline_color", "Gold", Color(1, 0.95, 0.7, 0.6))
+	th.set_color("icon_normal_color", "Gold", Color("5a2a00"))
+	th.set_color("icon_hover_color", "Gold", Color("5a2a00"))
+	th.set_color("icon_pressed_color", "Gold", Color("5a2a00"))
+	# round icon buttons and booster slots: the whole picture, stretched
+	for pair in [["Round", "btn_round", 24], ["Slot", "booster_slot", 18]]:
+		th.set_type_variation(pair[0], "Button")
+		var pad: int = pair[2]
+		var n2: StyleBox = _box_tex(pair[1], [0, 0, 0, 0], [pad, pad + 4, pad, pad])
+		if n2 == null:
+			continue
+		th.set_stylebox("normal", pair[0], n2)
+		th.set_stylebox("hover", pair[0], _box_tex(pair[1], [0, 0, 0, 0], [pad, pad + 4, pad, pad], Color(1.08, 1.08, 1.08)))
+		th.set_stylebox("pressed", pair[0], _box_tex(pair[1], [0, 0, 0, 0], [pad + 3, pad + 7, pad + 3, pad - 3], Color(0.82, 0.82, 0.82)))
+		th.set_stylebox("disabled", pair[0], n2)
+		th.set_stylebox("focus", pair[0], StyleBoxEmpty.new())
+	var panel: StyleBox = _box_tex("panel", [52, 78, 52, 52], [44, 70, 44, 44])
+	if panel == null:
+		var pf := StyleBoxFlat.new()
+		pf.bg_color = Color("13263a")
+		pf.set_corner_radius_all(30)
+		pf.border_color = Color("ffd25e")
+		pf.set_border_width_all(4)
+		pf.content_margin_left = 34
+		pf.content_margin_right = 34
+		pf.content_margin_top = 30
+		pf.content_margin_bottom = 30
+		panel = pf
 	th.set_stylebox("panel", "PanelContainer", panel)
 	th.set_color("font_color", "Label", Color("fff7ec"))
+	th.set_color("font_outline_color", "Label", Color("0b1730"))
 	return th
+
+
+# ------------------------------------------------------------------ small views
+
+## The boss health bar: a framed slot that empties as ornaments land.
+class BossBar extends Control:
+	var max_value := 1.0:
+		set(v):
+			max_value = v
+			queue_redraw()
+	var value := 1.0:
+		set(v):
+			value = v
+			queue_redraw()
+
+	func _draw() -> void:
+		var k := clampf(value / maxf(max_value, 1.0), 0.0, 1.0)
+		var fr := Art.tex("ui/boss_bar_frame")
+		var fl := Art.tex("ui/boss_bar_fill")
+		if fr == null or fl == null:
+			draw_rect(Rect2(0, size.y * 0.4, size.x, size.y * 0.3), Color(0, 0, 0, 0.45))
+			draw_rect(Rect2(0, size.y * 0.4, size.x * k, size.y * 0.3), Color("ff5a4e"))
+			return
+		var sc := size.x / fr.get_width()
+		draw_texture_rect(fr, Rect2(Vector2.ZERO, fr.get_size() * sc), false)
+		# the empty slot inside the frame picture
+		var slot := Rect2(Vector2(80, 35) * sc, Vector2(399, 37) * sc)
+		if k > 0.0:
+			draw_texture_rect_region(fl, Rect2(slot.position, Vector2(slot.size.x * k, slot.size.y)),
+				Rect2(0, 0, fl.get_width() * k, fl.get_height()))
+
+
+## Paper confetti falling over the win panel for a few seconds.
+class Confetti extends Control:
+	var parts := []
+	var texs := []
+	var t := 0.0
+
+	func _ready() -> void:
+		for i in 8:
+			var tx := Art.tex("ui/conf_%d" % i)
+			if tx:
+				texs.append(tx)
+		var w := get_viewport_rect().size.x
+		for i in 45:
+			parts.append({p = Vector2(randf() * w, -40.0 - randf() * 700.0),
+				v = Vector2(randf_range(-60, 60), randf_range(220, 420)),
+				r = randf() * TAU, w = randf_range(-5.0, 5.0), k = i, s = randf_range(0.6, 1.0)})
+
+	func _process(delta: float) -> void:
+		t += delta
+		for q in parts:
+			q.p += q.v * delta
+			q.p.x += sin(t * 3.0 + q.k) * 40.0 * delta
+			q.r += q.w * delta
+		queue_redraw()
+		if t > 4.5:
+			queue_free()
+
+	func _draw() -> void:
+		var cols := [Color("ff5a4e"), Color("ffd84a"), Color("4fc36b"), Color("4aa3ff"), Color.WHITE]
+		for q in parts:
+			draw_set_transform(q.p, q.r, Vector2.ONE * q.s)
+			if texs.is_empty():
+				draw_rect(Rect2(-6, -3, 12, 6), cols[q.k % cols.size()])
+			else:
+				var tx: Texture2D = texs[q.k % texs.size()]
+				draw_texture(tx, -tx.get_size() * 0.5)
+		draw_set_transform(Vector2.ZERO)
