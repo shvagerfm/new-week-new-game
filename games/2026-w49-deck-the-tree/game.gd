@@ -76,6 +76,9 @@ var rings: Array = []  # {pos, r, life, color}
 var elf_win := 0.0  # 0..1 blends the elf into its happy / sad pose
 var elf_sad := 0.0
 var _hand := Vector2.INF  # where the rigged elf's hand is, for the next ornament
+var preview_3d := false  # main.gd shows a 3D tree at the top left instead
+var sack_hops: Array = []  # {k: 0..1, color}: ornaments hopping from the sack to the hand
+var sack_bump := 0.0
 
 
 func _ready() -> void:
@@ -193,7 +196,18 @@ func throw() -> void:
 	flying.append({"pos": spawn_pos(), "color": _rand_color(), "fire": fire_next})
 	fire_next = false
 	sound.emit("throw")
+	if remaining_total() > 1:
+		sack_hops.append({"k": 0.0, "color": _rand_color()})
+		sack_bump = 1.0
 	changed.emit()
+
+
+## Ornaments still to throw in the whole level (this tier and the ones after).
+func remaining_total() -> int:
+	var n := left - flying.size()
+	for i in range(tier_index + 1, level.get("tiers", []).size()):
+		n += int(level.tiers[i].n)
+	return n
 
 
 func use_booster(kind: String) -> bool:
@@ -508,6 +522,10 @@ func _update_fx(dt: float) -> void:
 	kick_v += (-260.0 * kick - 14.0 * kick_v) * dt
 	kick += kick_v * dt
 	glow = maxf(glow - dt * 2.0, 0.0)
+	sack_bump = maxf(sack_bump - dt * 4.0, 0.0)
+	for hp in sack_hops:
+		hp.k += dt / 0.22
+	sack_hops = sack_hops.filter(func(hp): return hp.k < 1.0)
 	var happy: bool = state == WON or (state == TRANSITION and tier_index >= level.get("tiers", []).size() - 1)
 	elf_win = move_toward(elf_win, 1.0 if happy else 0.0, dt * 5.0)
 	elf_sad = move_toward(elf_sad, 1.0 if state == FAILED else 0.0, dt * 4.0)
@@ -582,7 +600,8 @@ func _draw() -> void:
 	_draw_background(vp, theme)
 	if state == READY:
 		return
-	_draw_tree_preview(vp, theme)
+	if not preview_3d:
+		_draw_tree_preview(vp, theme)
 	var wob := 1.0 + bump
 	var tier_xf := Transform2D(0.0, Vector2(wob, wob), 0.0, center * (1.0 - wob) + kick)
 	if state == TRANSITION:
@@ -866,7 +885,49 @@ func _draw_elf_rig() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 
+func sack_pos() -> Vector2:
+	return elf_pos() + Vector2(-205, -40)
+
+
+## The toy sack next to the elf: full, half or empty as the level goes on.
+func _draw_sack() -> void:
+	if level.is_empty():
+		return
+	var total := 0
+	for tr in level.tiers:
+		total += int(tr.n)
+	var k := float(remaining_total()) / maxf(total, 1)
+	var name := "sack_empty"
+	if k > 0.55:
+		name = "sack_full"
+	elif k > 0.0:
+		name = "sack_half"
+	var tex := Art.tex(name)
+	if tex == null:
+		return
+	var base := sack_pos()
+	var size := 150.0
+	var sq := 0.06 * sin(sack_bump * PI)
+	var breath := 0.012 * sin(t * 2.3)
+	draw_set_transform(base + Vector2(0, size * 0.42), 0.0, Vector2(1.0, 0.3))
+	draw_circle(Vector2.ZERO, size * 0.42, Color(0, 0, 0, 0.2))
+	draw_set_transform(base + Vector2(0, size * 0.45), 0.0, Vector2(1.0 + sq, 1.0 - sq + breath))
+	draw_texture_rect(tex, Rect2(-size * 0.5, -size, size, size), false)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_hops() -> void:
+	var from := sack_pos() + Vector2(0, -60)
+	var to := _hand if _hand != Vector2.INF else spawn_pos() + Vector2(0, STICK)
+	for hp in sack_hops:
+		var k: float = hp.k
+		var p := from.lerp(to, k) + Vector2(0, -90.0 * sin(k * PI))
+		draw_circle(p, 9.0 * (0.7 + 0.3 * k), hp.color)
+		draw_circle(p + Vector2(-3, -3), 3.0, Color(1, 1, 1, 0.6))
+
+
 func _draw_elf() -> void:
+	_draw_sack()
 	var p := elf_pos()
 	var tex := Art.tex("elf")
 	_hand = Vector2.INF
@@ -923,6 +984,7 @@ func _draw_elf() -> void:
 		var hand := p + Vector2(40, -40 + lift * 3.0)
 		draw_line(p + Vector2(22, 0), hand, Color("2e9e4f"), 12.0)
 		draw_circle(hand, 9, Color("f6cfae"))
+	_draw_hops()
 	if state == PLAYING and left - flying.size() > 0 and cooldown <= 0.0:
 		# the next ornament pops into the hand
 		var k := clampf(-cooldown / 0.16, 0.0, 1.0)
