@@ -63,6 +63,14 @@ static func pulse(s: float, amp: float, period: float) -> Dictionary:
 	return {"m": "pulse", "s": s, "amp": amp, "period": period}
 
 
+## Sudden changes at random moments (every t0..t1 s), picked from `moves`, one
+## letter each, repeat a letter to make it likelier: f flip direction, s stop
+## for a moment, b burst of speed, l slow down for a while, c cruise at a new
+## speed. sharp = how abruptly the speed changes. A negative s starts reversed.
+static func j(s: float, moves: String, t0 := 1.4, t1 := 2.2, sharp := 12.0) -> Dictionary:
+	return {"m": "jerk", "s": s, "moves": moves, "t0": t0, "t1": t1, "sharp": sharp}
+
+
 static func rnd(lo: float, hi: float, rev := 0.4, t0 := 1.0, t1 := 2.4) -> Dictionary:
 	return {"m": "random", "min": lo, "max": hi, "rev": rev, "t0": t0, "t1": t1}
 
@@ -147,72 +155,72 @@ static func _table() -> Array:
 		# --- World 1: the Christmas tree. Steady spin, then reversals, then candies.
 		{"n": 5, "rot": c(70)},
 		{"n": 6, "rot": c(85), "pre": [270]},
-		{"n": 7, "rot": c(-95), "pre": even(2, 0)},
-		{"n": 8, "rot": c(110), "pre": even(3, 45)},
-		{"n": 8, "rot": flip(110, 3.0), "candies": even(3, 30)},
-		{"n": 9, "rot": c(-130), "pre": even(3, 0), "candies": [60, 300]},
-		{"n": 9, "rot": flip(130, 2.2), "pre": [20, 200]},
-		{"n": 10, "rot": pulse(110, 0.6, 3.0), "pre": even(4, 10), "candies": [135, 315]},
-		{"n": 11, "rot": flip(150, 1.8), "pre": even(3, 70), "candies": [10, 250]},
-		{"n": 15, "rot": c(100), "pre": even(2, 0), "phases": [
-			{"at": 10, "rot": flip(150, 2.0), "pre": even(3, 30)},
-			{"at": 5, "rot": rnd(80, 220, 0.5), "pre": even(4, 0)},
+		{"n": 7, "rot": c(-90), "pre": even(2, 0)},
+		{"n": 8, "rot": j(95, "fc", 2.2, 3.2), "pre": even(3, 45)},
+		{"n": 8, "rot": j(95, "ffc", 1.8, 2.8), "candies": even(3, 30)},
+		{"n": 9, "rot": j(-100, "fs", 1.8, 2.6), "pre": even(3, 0), "candies": [60, 300]},
+		{"n": 9, "rot": j(100, "fsc", 1.6, 2.4), "pre": [20, 200]},
+		{"n": 10, "rot": j(100, "fslc", 1.5, 2.3), "pre": even(4, 10), "candies": [135, 315]},
+		{"n": 11, "rot": j(105, "fslbc", 1.4, 2.2), "pre": even(3, 70), "candies": [10, 250]},
+		{"n": 15, "rot": c(90), "pre": even(2, 0), "phases": [
+			{"at": 10, "rot": j(105, "ffs", 1.4, 2.2), "pre": even(3, 30)},
+			{"at": 5, "rot": j(115, "fslb", 1.1, 1.9), "pre": even(4, 0)},
 		]},
 		# --- World 2: the gingerbread house. Speed that changes on its own.
-		{"n": 9, "rot": pulse(120, 0.9, 2.5), "pre": even(2, 90)},
-		{"n": 10, "rot": rnd(60, 180, 0.3), "pre": even(2, 0)},
-		{"n": 10, "rot": rnd(80, 200, 0.5), "pre": even(3, 20), "candies": [100, 280]},
-		{"n": 11, "rot": pulse(140, 1.3, 3.0), "pre": even(2, 45)},
-		{"n": 11, "rot": rnd(60, 240, 0.5, 0.8, 2.0), "pre": even(4, 0), "candies": even(3, 60)},
-		{"n": 12, "rot": flip(170, 1.5), "pre": even(3, 0)},
-		{"n": 12, "rot": rnd(90, 260, 0.4), "pre": even(4, 45), "candies": [0, 180]},
-		{"n": 12, "rot": pulse(160, 1.1, 2.0), "pre": even(5, 0)},
-		{"n": 13, "rot": rnd(100, 280, 0.6), "pre": even(4, 20), "candies": even(3, 0)},
-		{"n": 18, "rot": c(130), "pre": even(3, 0), "phases": [
-			{"at": 12, "rot": rnd(80, 240, 0.5), "pre": even(4, 45)},
-			{"at": 6, "rot": pulse(180, 1.2, 2.2), "pre": even(5, 0)},
+		{"n": 9, "rot": j(105, "fsc", 1.4, 2.2), "pre": even(2, 90)},
+		{"n": 10, "rot": j(100, "flbc", 1.3, 2.1), "pre": even(2, 0)},
+		{"n": 10, "rot": j(110, "fslb", 1.3, 2.0), "pre": even(3, 20), "candies": [100, 280]},
+		{"n": 11, "rot": j(110, "ffsb", 1.2, 1.9), "pre": even(2, 45)},
+		{"n": 11, "rot": j(115, "fslbc", 1.2, 1.9), "pre": even(4, 0), "candies": even(3, 60)},
+		{"n": 12, "rot": j(115, "fsbb", 1.1, 1.8), "pre": even(3, 0)},
+		{"n": 12, "rot": j(120, "fslb", 1.1, 1.8), "pre": even(4, 45), "candies": [0, 180]},
+		{"n": 12, "rot": j(120, "ffslb", 1.0, 1.7), "pre": even(5, 0)},
+		{"n": 13, "rot": j(125, "fslbb", 1.0, 1.7), "pre": even(4, 20), "candies": even(3, 0)},
+		{"n": 18, "rot": j(105, "fc", 1.6, 2.4), "pre": even(3, 0), "phases": [
+			{"at": 12, "rot": j(115, "fslb", 1.2, 1.9), "pre": even(4, 45)},
+			{"at": 6, "rot": j(125, "ffsbb", 1.0, 1.6), "pre": even(5, 0)},
 		]},
 		# --- World 3: the frozen lake. Ice plates shatter ornaments.
-		{"n": 8, "rot": c(100), "ice": plates(1, 40, 270)},
-		{"n": 9, "rot": c(-120), "ice": plates(2, 30, 0)},
-		{"n": 10, "rot": flip(130, 2.0), "ice": plates(1, 50, 90), "pre": [0, 180]},
-		{"n": 10, "rot": rnd(80, 200), "ice": plates(2, 30, 45), "pre": [135, 315], "candies": [0, 180]},
-		{"n": 11, "rot": pulse(140, 0.8, 2.5), "ice": plates(3, 25, 0), "pre": even(3, 60)},
-		{"n": 11, "rot": c(180), "ice": plates(2, 60, 0), "pre": [90, 270]},
-		{"n": 12, "rot": rnd(100, 240, 0.5), "ice": plates(2, 40, 90), "pre": even(3, 0), "candies": [45, 225]},
-		{"n": 9, "rot": flip(180, 1.4), "ice": plates(3, 20, 30), "pre": even(3, 90)},
-		{"n": 13, "rot": rnd(100, 280), "ice": plates(4, 21, 0), "pre": even(3, 45), "candies": [100, 280]},
-		{"n": 20, "rot": c(120), "ice": plates(1, 40, 0), "phases": [
-			{"at": 14, "rot": flip(160, 1.8), "ice": plates(2, 40, 0), "pre": even(2, 90)},
-			{"at": 7, "rot": rnd(100, 260, 0.5), "ice": plates(3, 35, 0), "pre": even(3, 60)},
+		{"n": 8, "rot": j(90, "fc", 1.8, 2.6), "ice": plates(1, 40, 270)},
+		{"n": 9, "rot": j(-95, "fsc", 1.6, 2.4), "ice": plates(2, 30, 0)},
+		{"n": 10, "rot": j(100, "ffs", 1.5, 2.2), "ice": plates(1, 50, 90), "pre": [0, 180]},
+		{"n": 10, "rot": j(100, "fslb", 1.4, 2.2), "ice": plates(2, 30, 45), "pre": [135, 315], "candies": [0, 180]},
+		{"n": 11, "rot": j(105, "fslc", 1.4, 2.1), "ice": plates(3, 25, 0), "pre": even(3, 60)},
+		{"n": 11, "rot": j(110, "fsb", 1.3, 2.0), "ice": plates(2, 60, 0), "pre": [90, 270]},
+		{"n": 12, "rot": j(110, "fslb", 1.3, 2.0), "ice": plates(2, 40, 90), "pre": even(3, 0), "candies": [45, 225]},
+		{"n": 9, "rot": j(115, "ffsb", 1.2, 1.9), "ice": plates(3, 20, 30), "pre": even(3, 90)},
+		{"n": 13, "rot": j(115, "fslbb", 1.2, 1.8), "ice": plates(4, 21, 0), "pre": even(3, 45), "candies": [100, 280]},
+		{"n": 20, "rot": j(100, "fc", 1.6, 2.4), "ice": plates(1, 40, 0), "phases": [
+			{"at": 14, "rot": j(110, "ffsl", 1.3, 2.0), "ice": plates(2, 40, 0), "pre": even(2, 90)},
+			{"at": 7, "rot": j(120, "fslbb", 1.1, 1.7), "ice": plates(3, 35, 0), "pre": even(3, 60)},
 		]},
 		# --- World 4: Santa's workshop. Golden stars to hit, a target that sways.
-		{"n": 9, "rot": c(110), "stars": even(3, 0)},
-		{"n": 9, "rot": c(100), "move": 50.0},
-		{"n": 10, "rot": flip(140, 2.0), "stars": even(3, 30), "pre": [90, 210]},
-		{"n": 10, "rot": rnd(80, 200), "move": 70.0, "pre": [0, 180]},
-		{"n": 11, "rot": c(150), "move": 60.0, "stars": even(3, 90), "pre": [0, 180]},
-		{"n": 11, "rot": pulse(150, 1.0, 2.5), "stars": even(4, 45), "ice": plates(2, 25, 0)},
-		{"n": 12, "rot": rnd(100, 240), "move": 80.0, "stars": [90, 270], "pre": even(3, 0)},
-		{"n": 12, "rot": flip(180, 1.6), "move": 60.0, "ice": plates(2, 30, 90), "pre": even(3, 0)},
-		{"n": 13, "rot": rnd(100, 260), "move": 80.0, "stars": even(3, 60), "pre": even(3, 0), "candies": [30, 210]},
-		{"n": 22, "rot": c(130), "move": 40.0, "stars": even(2, 0), "phases": [
-			{"at": 15, "rot": flip(170, 1.6), "move": 70.0, "pre": even(3, 0)},
-			{"at": 8, "rot": rnd(100, 260, 0.5), "move": 90.0, "ice": plates(2, 30, 45), "pre": even(3, 90)},
+		{"n": 9, "rot": j(100, "fc", 1.6, 2.4), "stars": even(3, 0)},
+		{"n": 9, "rot": j(95, "fsc", 1.6, 2.4), "move": 50.0},
+		{"n": 10, "rot": j(105, "ffs", 1.4, 2.2), "stars": even(3, 30), "pre": [90, 210]},
+		{"n": 10, "rot": j(105, "fslb", 1.4, 2.1), "move": 70.0, "pre": [0, 180]},
+		{"n": 11, "rot": j(110, "fsbc", 1.3, 2.0), "move": 60.0, "stars": even(3, 90), "pre": [0, 180]},
+		{"n": 11, "rot": j(115, "fslb", 1.3, 2.0), "stars": even(4, 45), "ice": plates(2, 25, 0)},
+		{"n": 12, "rot": j(115, "ffslb", 1.2, 1.9), "move": 80.0, "stars": [90, 270], "pre": even(3, 0)},
+		{"n": 12, "rot": j(120, "fsbb", 1.2, 1.8), "move": 60.0, "ice": plates(2, 30, 90), "pre": even(3, 0)},
+		{"n": 13, "rot": j(120, "fslbb", 1.1, 1.8), "move": 80.0, "stars": even(3, 60), "pre": even(3, 0), "candies": [30, 210]},
+		{"n": 22, "rot": j(110, "fc", 1.4, 2.2), "move": 40.0, "stars": even(2, 0), "phases": [
+			{"at": 15, "rot": j(120, "ffsb", 1.2, 1.8), "move": 70.0, "pre": even(3, 0)},
+			{"at": 8, "rot": j(125, "fslbb", 1.0, 1.6), "move": 90.0, "ice": plates(2, 30, 45), "pre": even(3, 90)},
 		]},
 		# --- World 5: New Year's night. The target breathes; everything together.
-		{"n": 10, "rot": c(130), "pulse": 0.1},
-		{"n": 10, "rot": rnd(100, 220), "pulse": 0.1, "pre": even(3, 0)},
-		{"n": 11, "rot": flip(170, 1.5), "pulse": 0.12, "ice": plates(2, 30, 0), "pre": [90, 270]},
-		{"n": 11, "rot": rnd(100, 260), "move": 70.0, "stars": even(3, 0)},
-		{"n": 12, "rot": pulse(170, 1.2, 2.4), "pulse": 0.12, "pre": even(4, 45), "candies": even(3, 0)},
-		{"n": 12, "rot": rnd(120, 280, 0.6), "ice": plates(3, 30, 0), "pre": even(3, 60)},
-		{"n": 13, "rot": flip(200, 1.3), "move": 60.0, "stars": even(3, 90), "pre": even(3, 30)},
-		{"n": 12, "rot": rnd(120, 300), "pulse": 0.1, "ice": plates(2, 30, 0), "pre": even(3, 45)},
-		{"n": 14, "rot": rnd(140, 300, 0.6), "move": 80.0, "stars": even(4, 0), "pre": even(4, 45), "candies": [20, 200]},
-		{"n": 25, "rot": c(140), "pulse": 0.08, "phases": [
-			{"at": 19, "rot": flip(180, 1.5), "pulse": 0.1, "ice": plates(2, 30, 0), "pre": even(2, 90)},
-			{"at": 12, "rot": rnd(120, 280, 0.5), "move": 70.0, "pre": even(4, 45)},
-			{"at": 6, "rot": rnd(160, 320, 0.6, 0.6, 1.6), "move": 90.0, "pulse": 0.12, "ice": plates(3, 25, 30)},
+		{"n": 10, "rot": j(110, "fsc", 1.4, 2.2, 14.0), "pulse": 0.1},
+		{"n": 10, "rot": j(115, "fslb", 1.3, 2.0, 14.0), "pulse": 0.1, "pre": even(3, 0)},
+		{"n": 11, "rot": j(120, "ffsb", 1.2, 1.9, 14.0), "pulse": 0.12, "ice": plates(2, 30, 0), "pre": [90, 270]},
+		{"n": 11, "rot": j(115, "fslbc", 1.2, 1.9, 14.0), "move": 70.0, "stars": even(3, 0)},
+		{"n": 12, "rot": j(125, "fslb", 1.1, 1.8, 14.0), "pulse": 0.12, "pre": even(4, 45), "candies": even(3, 0)},
+		{"n": 12, "rot": j(125, "ffslb", 1.1, 1.7, 14.0), "ice": plates(3, 30, 0), "pre": even(3, 60)},
+		{"n": 13, "rot": j(130, "fsbb", 1.0, 1.6, 14.0), "move": 60.0, "stars": even(3, 90), "pre": even(3, 30)},
+		{"n": 12, "rot": j(130, "fslbb", 1.0, 1.6, 14.0), "pulse": 0.1, "ice": plates(2, 30, 0), "pre": even(3, 45)},
+		{"n": 14, "rot": j(135, "ffslbb", 0.9, 1.5, 14.0), "move": 80.0, "stars": even(4, 0), "pre": even(4, 45), "candies": [20, 200]},
+		{"n": 25, "rot": j(115, "fc", 1.4, 2.2, 14.0), "pulse": 0.08, "phases": [
+			{"at": 19, "rot": j(125, "ffsb", 1.1, 1.8, 14.0), "pulse": 0.1, "ice": plates(2, 30, 0), "pre": even(2, 90)},
+			{"at": 12, "rot": j(130, "fslbb", 1.0, 1.6, 14.0), "move": 70.0, "pre": even(4, 45)},
+			{"at": 6, "rot": j(140, "ffslbb", 0.9, 1.4, 14.0), "move": 90.0, "pulse": 0.12, "ice": plates(3, 25, 30)},
 		]},
 	]
