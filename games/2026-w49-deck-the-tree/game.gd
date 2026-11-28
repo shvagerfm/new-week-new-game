@@ -73,6 +73,9 @@ var kick_v := Vector2.ZERO
 var glow := 0.0  # gold glow when a tier is done
 var hurt := 0.0  # red tint after a clash
 var rings: Array = []  # {pos, r, life, color}
+var elf_win := 0.0  # 0..1 blends the elf into its happy / sad pose
+var elf_sad := 0.0
+var _hand := Vector2.INF  # where the rigged elf's hand is, for the next ornament
 
 
 func _ready() -> void:
@@ -159,7 +162,7 @@ func elf_pos() -> Vector2:
 
 
 func spawn_pos() -> Vector2:
-	return elf_pos() + Vector2(0, -120)
+	return elf_pos() + Vector2(0, -160)
 
 
 func _dir(local_a: float) -> Vector2:
@@ -415,7 +418,7 @@ func _next_phase(p: Dictionary) -> void:
 
 func _bounce(f: Dictionary) -> void:
 	debris.append({"pos": f.pos + Vector2(0, STICK * 0.5), "vel": Vector2(randf_range(-260, 260), 700),
-		"ang": -PI * 0.5, "spin": randf_range(-16, 16), "color": f.color, "kind": "ornament", "life": 1.6})
+		"ang": PI * 0.5, "spin": randf_range(-16, 16), "color": f.color, "kind": "ornament", "life": 1.6})
 
 
 func _fail(reason: String, at: Vector2) -> void:
@@ -505,6 +508,9 @@ func _update_fx(dt: float) -> void:
 	kick_v += (-260.0 * kick - 14.0 * kick_v) * dt
 	kick += kick_v * dt
 	glow = maxf(glow - dt * 2.0, 0.0)
+	var happy: bool = state == WON or (state == TRANSITION and tier_index >= level.get("tiers", []).size() - 1)
+	elf_win = move_toward(elf_win, 1.0 if happy else 0.0, dt * 5.0)
+	elf_sad = move_toward(elf_sad, 1.0 if state == FAILED else 0.0, dt * 4.0)
 	hurt = maxf(hurt - dt * 1.5, 0.0)
 	for r in rings:
 		r.life -= dt * 2.2
@@ -614,7 +620,7 @@ func _draw() -> void:
 		for k in 6:
 			var y0 := BALL + 18.0 * k
 			draw_line(b + Vector2(0, y0), b + Vector2(0, y0 + 18.0), Color(tc, 0.45 * (1.0 - k / 6.0)), BALL * 1.6 * (1.0 - k / 7.0))
-		_draw_ornament(b, -PI * 0.5, f.color, f.fire)
+		_draw_ornament(b, PI * 0.5, f.color, f.fire)
 	for d in debris:
 		_draw_ornament(d.pos, d.ang, d.color, false)
 	_draw_elf()
@@ -807,11 +813,69 @@ func _draw_ornament(ball: Vector2, ang: float, color: Color, fire: bool, pin_fro
 			draw_circle(ball + off, randf_range(5, 10), Color(1.0, randf_range(0.4, 0.7), 0.1, 0.7))
 
 
+## The elf seen from above and behind, built from four parts (art/elf_top_*.png):
+## it breathes, throws with its right arm, hops with both arms up on a win and
+## slumps on a fail. Part coordinates are in the source sheet's pixels.
+func _draw_elf_rig() -> void:
+	var body := Art.tex("elf_top_body")
+	var head := Art.tex("elf_top_head")
+	var arm_t := Art.tex("elf_top_arm_throw")
+	var arm_f := Art.tex("elf_top_arm_free")
+	const S := 0.27
+	const SHOULDER_R := Vector2(89, -335)
+	const SHOULDER_L := Vector2(-91, -335)
+	const NECK := Vector2(0, -380)
+	const HAND := Vector2(28, -275)  # in the throwing arm, from its shoulder pivot
+	var b := sin(t * 3.2)
+	var w := elf_win
+	var sad := elf_sad
+	var hop := absf(sin(t * 8.0)) * 26.0 * w
+	# where the rest hand must be: just above the ornament that is about to fly
+	var rest_rot := 0.3
+	var rest_hand := SHOULDER_R + HAND.rotated(rest_rot)
+	var hold := spawn_pos() + Vector2(0, STICK - 18.0)
+	var feet := hold - rest_hand * S
+	# shadow on the snow
+	var sh := 1.0 - hop / 70.0
+	draw_set_transform(feet + Vector2(0, -14), 0.0, Vector2(1.0, 0.32))
+	draw_circle(Vector2.ZERO, 66.0 * sh, Color(0, 0, 0, 0.22 * sh))
+	# body frame: feet at the origin, leaning towards the tree on a throw
+	var lean := throw_anim
+	var root := Transform2D(-0.05 * lean, Vector2(S * (1.0 + 0.01 * b), S * (1.0 + 0.02 * b - 0.04 * sad)), 0.0,
+		feet + Vector2(0, -10.0 * lean - hop + 6.0 * sad))
+	# the free arm swings back as the other one throws; up in the air on a win
+	var rf := lerpf(0.15 + 0.05 * b + 0.3 * lean, PI - 0.5 + 0.15 * sin(t * 10.0), w) + 0.1 * sad
+	draw_set_transform_matrix(root * Transform2D(rf, SHOULDER_L))
+	draw_texture(arm_f, -Vector2(50, 18))
+	draw_set_transform_matrix(root)
+	draw_texture(body, -Vector2(136, 410))
+	# the throwing arm: snaps straight at the tree, then settles back
+	var rt := lerpf(rest_rot - 0.33 * lean + 0.03 * b, -0.45 + 0.15 * sin(t * 10.0 + 1.0), w)
+	rt = lerpf(rt, PI - 0.25, sad)
+	var reload := clampf(-cooldown / 0.16, 0.0, 1.0)
+	var ext := 1.0 + 0.14 * lean - 0.1 * (1.0 - reload) * (1.0 - lean)
+	var arm_xf := root * Transform2D(rt, Vector2(1.0, ext), 0.0, SHOULDER_R)
+	draw_set_transform_matrix(arm_xf)
+	draw_texture(arm_t, -Vector2(72, 335))
+	_hand = arm_xf * HAND
+	# the head bobs, nods forward on a throw and hangs on a fail
+	var hxf := root * Transform2D(0.03 * sin(t * 1.7) - 0.04 * lean, Vector2.ONE * (1.0 - 0.06 * sad), 0.0,
+		NECK + Vector2(0, -150 - 4.0 * b - 12.0 * lean - 20.0 * sad))
+	draw_set_transform_matrix(hxf)
+	draw_texture(head, -Vector2(201, 210))
+	draw_set_transform(Vector2.ZERO)
+
+
 func _draw_elf() -> void:
 	var p := elf_pos()
 	var tex := Art.tex("elf")
+	_hand = Vector2.INF
+	var rigged: bool = Art.tex("elf_top_body") != null and Art.tex("elf_top_head") != null \
+		and Art.tex("elf_top_arm_throw") != null and Art.tex("elf_top_arm_free") != null
 	var lift := -10.0 * throw_anim
-	if tex:
+	if rigged:
+		_draw_elf_rig()
+	elif tex:
 		# The art raises its hand at the top left, so it is shifted right to put
 		# that hand under the throw line. It moves around its feet: breathing,
 		# a stretch on each throw, hops when a level is won, a slump on a fail.
@@ -864,9 +928,11 @@ func _draw_elf() -> void:
 		var k := clampf(-cooldown / 0.16, 0.0, 1.0)
 		var s := 1.0 + 2.70158 * pow(k - 1.0, 3) + 1.70158 * pow(k - 1.0, 2)
 		var hold := spawn_pos() + Vector2(0, STICK + sin(t * 3.2) * 2.0)
+		if _hand != Vector2.INF:
+			hold = _hand + Vector2(0, 4)
 		_xf = Transform2D(0.0, Vector2(s, s), 0.0, hold * (1.0 - s))
 		draw_set_transform_matrix(_xf)
-		_draw_ornament(hold, -PI * 0.5, Color("f6c343"), fire_next)
+		_draw_ornament(hold, PI * 0.5, Color("f6c343"), fire_next)
 		_xf = Transform2D.IDENTITY
 		draw_set_transform(Vector2.ZERO)
 	if shield:
