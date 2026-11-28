@@ -35,13 +35,16 @@ func _run() -> void:
 	await _play_shot(36, 5.0, "06-workshop-stars")
 	await _play_shot(46, 6.0, "07-new-year")
 	# a fail: throw without looking until something clashes
-	main._start_level(7)
-	await _wait(0.3)
-	main.game.use_booster("aim")
-	for k in 40:
-		main.game.throw()
-		await _wait(0.05)
-		if main.game.state != Game.PLAYING:
+	for attempt in 8:
+		main._start_level(7)
+		await _wait(0.3)
+		main.game.use_booster("aim")
+		for k in 60:
+			main.game.throw()
+			await _wait(0.05)
+			if main.game.state != Game.PLAYING:
+				break
+		if main.game.state == Game.FAILED:
 			break
 	await _wait(1.3)
 	await _shot("08-fail")

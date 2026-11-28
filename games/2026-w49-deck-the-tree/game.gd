@@ -65,6 +65,17 @@ var center := Vector2.ZERO
 var radius := 160.0
 var time_scale := 1.0
 var _end_timer := 0.0
+# feel: drawing only, never touches the physics
+var bump := 0.0  # tier scale wobble
+var bump_v := 0.0
+var kick := Vector2.ZERO  # tier nudge away from a hit
+var kick_v := Vector2.ZERO
+var glow := 0.0  # gold glow when a tier is done
+var hurt := 0.0  # red tint after a clash
+var rings: Array = []  # {pos, r, life, color}
+var elf_win := 0.0  # 0..1 blends the elf into its happy / sad pose
+var elf_sad := 0.0
+var _hand := Vector2.INF  # where the rigged elf's hand is, for the next ornament
 
 
 func _ready() -> void:
@@ -87,6 +98,13 @@ func start(index: int) -> void:
 		candies_total += tr.candies.size()
 	debris.clear()
 	sparks.clear()
+	rings.clear()
+	bump = 0.0
+	bump_v = 0.0
+	kick = Vector2.ZERO
+	kick_v = Vector2.ZERO
+	hurt = 0.0
+	glow = 0.0
 	_begin_tier()
 	state = PLAYING
 
@@ -144,7 +162,7 @@ func elf_pos() -> Vector2:
 
 
 func spawn_pos() -> Vector2:
-	return elf_pos() + Vector2(0, -120)
+	return elf_pos() + Vector2(0, -160)
 
 
 func _dir(local_a: float) -> Vector2:
@@ -357,6 +375,12 @@ func _stick(f: Dictionary, a: float) -> void:
 	flash = 1.0
 	var rim := center + _dir(a) * radius
 	_burst(rim, Color("fff6c8"), 6)
+	var theme: Dictionary = THEMES.get(level.get("theme", "forest"), THEMES.forest)
+	_burst(rim, theme.tier[2], 7, "needle")
+	_burst(rim, Color(1, 1, 1, 0.8), 3, "puff")
+	rings.append({"pos": rim, "r": 10.0, "life": 1.0, "color": Color("fff6c8")})
+	bump_v -= 1.1
+	kick_v += (center - rim).normalized() * 240.0
 	sound.emit("thunk")
 	for c in candies.duplicate():
 		if _ang_diff(a, c) < HIT_ARC:
@@ -386,20 +410,27 @@ func _next_phase(p: Dictionary) -> void:
 	stars = keep_stars
 	shake = 16.0
 	flash = 2.0
+	bump_v += 2.4
+	rings.append({"pos": center, "r": radius, "life": 1.0, "color": Color("ffd25e")})
 	popup.emit(Loc.t("phase"), Color("ffd25e"))
 	sound.emit("phase")
 
 
 func _bounce(f: Dictionary) -> void:
 	debris.append({"pos": f.pos + Vector2(0, STICK * 0.5), "vel": Vector2(randf_range(-260, 260), 700),
-		"ang": -PI * 0.5, "spin": randf_range(-16, 16), "color": f.color, "kind": "ornament", "life": 1.6})
+		"ang": PI * 0.5, "spin": randf_range(-16, 16), "color": f.color, "kind": "ornament", "life": 1.6})
 
 
 func _fail(reason: String, at: Vector2) -> void:
 	state = FAILED
 	fail_reason = reason
 	shake = 18.0
+	hurt = 1.0
+	time_scale = 0.4
 	_burst(at, Color("ffffff"), 16)
+	_burst(at, Color("e9f2ff"), 12, "shard")
+	_burst(at, Color("ff5a4e"), 6, "shard")
+	rings.append({"pos": at, "r": 8.0, "life": 1.0, "color": Color("ff8a80")})
 	sound.emit("clash" if reason == "clash" else "fail")
 	_end_timer = 0.75
 	changed.emit()
@@ -419,10 +450,13 @@ func _tier_complete() -> void:
 	done_tiers.append(colors)
 	state = TRANSITION
 	transition_t = 0.0
+	glow = 1.0
+	bump_v += 1.8
+	rings.append({"pos": center, "r": radius, "life": 1.0, "color": Color("ffe680")})
 	sound.emit("tier")
 	tier_finished.emit(tier_index)
+	popup.emit(Loc.t("perfect"), Color("ffe680"))
 	if tier_index == level.tiers.size() - 1:
-		popup.emit(Loc.t("perfect"), Color("ffe680"))
 		time_scale = 0.45
 	for k in 3:
 		_burst(center + Vector2.from_angle(randf() * TAU) * radius, Color("fff2a8"), 10)
@@ -436,10 +470,26 @@ func _win() -> void:
 	changed.emit()
 
 
-func _burst(at: Vector2, color: Color, n: int) -> void:
+## kind: "dot" sparkle, "needle" fir needle, "puff" snow puff, "shard" glass shard.
+func _burst(at: Vector2, color: Color, n: int, kind := "dot") -> void:
 	for i in n:
 		var v := Vector2.from_angle(randf() * TAU) * randf_range(120, 420)
-		sparks.append({"pos": at, "vel": v, "life": randf_range(0.3, 0.7), "color": color, "size": randf_range(2.5, 6.0)})
+		var life := randf_range(0.3, 0.7)
+		var size := randf_range(2.5, 6.0)
+		match kind:
+			"needle":
+				life = randf_range(0.5, 0.9)
+				size = randf_range(7.0, 11.0)
+			"puff":
+				v *= 0.25
+				life = randf_range(0.5, 0.8)
+				size = randf_range(9.0, 15.0)
+			"shard":
+				v = Vector2.from_angle(randf() * TAU) * randf_range(200, 620)
+				life = randf_range(0.8, 1.3)
+				size = randf_range(6.0, 12.0)
+		sparks.append({"pos": at, "vel": v, "life": life, "max": life, "color": color, "size": size,
+			"kind": kind, "ang": randf() * TAU, "spin": randf_range(-14, 14)})
 
 
 func _update_fx(dt: float) -> void:
@@ -447,8 +497,24 @@ func _update_fx(dt: float) -> void:
 	flash = maxf(flash - dt * 4.0, 0.0)
 	for s in sparks:
 		s.pos += s.vel * dt
-		s.vel *= 0.92
+		s.vel *= 0.92 if s.kind == "dot" or s.kind == "puff" else 0.97
+		if s.kind == "needle" or s.kind == "shard":
+			s.vel.y += 900.0 * dt
+		s.ang += s.spin * dt
 		s.life -= dt
+	# the tier springs back after hits
+	bump_v += (-260.0 * bump - 14.0 * bump_v) * dt
+	bump += bump_v * dt
+	kick_v += (-260.0 * kick - 14.0 * kick_v) * dt
+	kick += kick_v * dt
+	glow = maxf(glow - dt * 2.0, 0.0)
+	var happy: bool = state == WON or (state == TRANSITION and tier_index >= level.get("tiers", []).size() - 1)
+	elf_win = move_toward(elf_win, 1.0 if happy else 0.0, dt * 5.0)
+	elf_sad = move_toward(elf_sad, 1.0 if state == FAILED else 0.0, dt * 4.0)
+	hurt = maxf(hurt - dt * 1.5, 0.0)
+	for r in rings:
+		r.life -= dt * 2.2
+	rings = rings.filter(func(r): return r.life > 0.0)
 	sparks = sparks.filter(func(s): return s.life > 0.0)
 	for d in debris:
 		d.vel.y += 1500.0 * dt
@@ -507,6 +573,9 @@ func predict_landing(check_ice := false) -> float:
 
 # ------------------------------------------------------------------ drawing
 
+var _xf := Transform2D.IDENTITY
+
+
 func _draw() -> void:
 	var vp := get_viewport_rect().size
 	var theme: Dictionary = THEMES.get(level.get("theme", "forest"), THEMES.forest)
@@ -514,14 +583,29 @@ func _draw() -> void:
 	if state == READY:
 		return
 	_draw_tree_preview(vp, theme)
+	var wob := 1.0 + bump
+	var tier_xf := Transform2D(0.0, Vector2(wob, wob), 0.0, center * (1.0 - wob) + kick)
 	if state == TRANSITION:
 		var k := ease(clampf(transition_t / 0.85, 0.0, 1.0), 2.0)
 		var target := Vector2(70, 250)
-		draw_set_transform(center.lerp(target, k) - center * (1.0 - k * 0.8), 0.0, Vector2.ONE * (1.0 - k * 0.8))
+		_xf = Transform2D(0.0, Vector2.ONE * (1.0 - k * 0.8), 0.0, center.lerp(target, k) - center * (1.0 - k * 0.8)) * tier_xf
+		draw_set_transform_matrix(_xf)
+		# golden rays behind the finished tier
+		var rays := Art.tex("ui/win_burst")
+		if rays:
+			var a := clampf(1.0 - transition_t / 0.85, 0.0, 1.0)
+			_push(center, t * 0.9, radius * 3.4 / rays.get_width())
+			draw_texture(rays, -rays.get_size() * 0.5, Color(1, 1, 1, a))
+			_pop()
 		_draw_tier(theme, center, radius)
-		draw_set_transform(Vector2.ZERO)
 	else:
+		_xf = tier_xf
+		draw_set_transform_matrix(_xf)
 		_draw_tier(theme, center, radius)
+	if glow > 0.0:
+		draw_circle(center, radius * 1.03, Color(1.0, 0.88, 0.45, 0.28 * glow))
+	_xf = Transform2D.IDENTITY
+	draw_set_transform(Vector2.ZERO)
 	if aim_t > 0.0 and state == PLAYING:
 		var ok := aim_safe()
 		var col := Color(0.4, 1.0, 0.5, 0.75) if ok else Color(1.0, 0.35, 0.35, 0.75)
@@ -531,12 +615,37 @@ func _draw() -> void:
 			draw_line(Vector2(sp.x, y), Vector2(sp.x, y - 14), col, 4.0)
 			y -= 28
 	for f in flying:
-		_draw_ornament(f.pos + Vector2(0, STICK), -PI * 0.5, f.color, f.fire)
+		var b: Vector2 = f.pos + Vector2(0, STICK)
+		var tc: Color = Color("ff9a3c") if f.fire else f.color
+		for k in 6:
+			var y0 := BALL + 18.0 * k
+			draw_line(b + Vector2(0, y0), b + Vector2(0, y0 + 18.0), Color(tc, 0.45 * (1.0 - k / 6.0)), BALL * 1.6 * (1.0 - k / 7.0))
+		_draw_ornament(b, PI * 0.5, f.color, f.fire)
 	for d in debris:
 		_draw_ornament(d.pos, d.ang, d.color, false)
 	_draw_elf()
+	for r in rings:
+		var rr: float = r.r + (1.0 - r.life) * 70.0
+		draw_arc(r.pos, rr, 0.0, TAU, 40, Color(r.color, r.life * 0.8), 2.0 + 5.0 * r.life)
 	for s in sparks:
-		draw_circle(s.pos, s.size * clampf(s.life * 2.0, 0.0, 1.0), s.color)
+		var k := clampf(s.life * 2.0, 0.0, 1.0)
+		match s.kind:
+			"needle":
+				var d: Vector2 = Vector2.from_angle(s.ang) * s.size * 0.5
+				draw_line(s.pos - d, s.pos + d, Color(s.color, k), 3.0)
+			"puff":
+				var grow: float = 1.0 + (1.0 - s.life / s.max) * 1.2
+				draw_circle(s.pos, s.size * grow, Color(s.color, s.color.a * k * 0.7))
+			"shard":
+				var u: Vector2 = Vector2.from_angle(s.ang) * s.size
+				var w: Vector2 = u.orthogonal() * 0.45
+				draw_colored_polygon(PackedVector2Array([s.pos + u, s.pos - u * 0.6 + w, s.pos - u * 0.4 - w]),
+					Color(s.color, k))
+			_:
+				draw_circle(s.pos, s.size * k, s.color)
+	if hurt > 0.0:
+		var vp2 := get_viewport_rect().size
+		draw_rect(Rect2(-position - Vector2(20, 20), vp2 + Vector2(40, 40)), Color(1.0, 0.15, 0.1, 0.22 * hurt))
 
 
 func _draw_background(vp: Vector2, theme: Dictionary) -> void:
@@ -575,9 +684,9 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 		var d := _dir(s.a)
 		_draw_ornament(c + d * (r + STICK), d.angle(), s.color, false, c + d * (r - 8.0))
 	if tex:
-		draw_set_transform(c, rot, Vector2.ONE * (2.0 * r / tex.get_width()))
+		_push(c, rot, 2.0 * r / tex.get_width())
 		draw_texture(tex, -Vector2(tex.get_width(), tex.get_height()) * 0.5)
-		draw_set_transform(Vector2.ZERO)
+		_pop()
 	elif boss_top:
 		_draw_star_body(c, r)
 	else:
@@ -619,7 +728,7 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 	for a in candies:
 		_draw_candy(c + _dir(a) * (r + 6.0), a + rot)
 	for a in stars:
-		_draw_star(c + _dir(a) * (r + 4.0), 17.0, Color("ffd84a"), a + rot + PI * 0.5)
+		_draw_goal_star(c + _dir(a) * (r + 4.0), a + rot + PI * 0.5)
 
 
 func _draw_star_body(c: Vector2, r: float) -> void:
@@ -650,7 +759,32 @@ func _draw_star(at: Vector2, size: float, color: Color, ang: float) -> void:
 	draw_polyline(pts + PackedVector2Array([pts[0]]), color.darkened(0.35), 2.0)
 
 
+## Sprite transforms on top of the tier's own (it shrinks into the preview between tiers).
+func _push(at: Vector2, ang: float, sc := 1.0) -> void:
+	draw_set_transform_matrix(_xf * Transform2D(ang, Vector2(sc, sc), 0.0, at))
+
+
+func _pop() -> void:
+	draw_set_transform_matrix(_xf)
+
+
+func _draw_goal_star(at: Vector2, ang: float) -> void:
+	var tex := Art.tex("ui/goal_star")
+	if tex == null:
+		_draw_star(at, 17.0, Color("ffd84a"), ang)
+		return
+	_push(at, ang + PI * 0.5)
+	draw_texture_rect(tex, Rect2(-22, -22, 44, 44), false)
+	_pop()
+
+
 func _draw_candy(at: Vector2, ang: float) -> void:
+	var tex := Art.tex("ui/candy")
+	if tex:
+		_push(at, ang + PI * 0.5)
+		draw_texture_rect(tex, Rect2(-24, -24, 48, 48), false)
+		_pop()
+		return
 	var d := Vector2.from_angle(ang + PI * 0.5)
 	for sx in [-1.0, 1.0]:
 		draw_colored_polygon(PackedVector2Array([at + d * 10 * sx, at + d * 22 * sx + d.orthogonal() * 8,
@@ -666,9 +800,9 @@ func _draw_ornament(ball: Vector2, ang: float, color: Color, fire: bool, pin_fro
 	draw_line(pin_start, ball - d * BALL, Color("d8c27a"), 4.0)
 	draw_line(ball - d * BALL, ball - d * (BALL - 2.0), Color("8f7a3a"), 8.0)
 	if tex:
-		draw_set_transform(ball, ang - PI * 0.5, Vector2.ONE * (2.4 * BALL / tex.get_width()))
+		_push(ball, ang - PI * 0.5, 2.4 * BALL / tex.get_width())
 		draw_texture(tex, -Vector2(tex.get_width(), tex.get_height()) * 0.5, color)
-		draw_set_transform(Vector2.ZERO)
+		_pop()
 	else:
 		draw_circle(ball, BALL, color.darkened(0.25))
 		draw_circle(ball, BALL - 2.5, color)
@@ -679,17 +813,95 @@ func _draw_ornament(ball: Vector2, ang: float, color: Color, fire: bool, pin_fro
 			draw_circle(ball + off, randf_range(5, 10), Color(1.0, randf_range(0.4, 0.7), 0.1, 0.7))
 
 
+## The elf seen from above and behind, built from four parts (art/elf_top_*.png):
+## it breathes, throws with its right arm, hops with both arms up on a win and
+## slumps on a fail. Part coordinates are in the source sheet's pixels.
+func _draw_elf_rig() -> void:
+	var body := Art.tex("elf_top_body")
+	var head := Art.tex("elf_top_head")
+	var arm_t := Art.tex("elf_top_arm_throw")
+	var arm_f := Art.tex("elf_top_arm_free")
+	const S := 0.27
+	const SHOULDER_R := Vector2(89, -335)
+	const SHOULDER_L := Vector2(-91, -335)
+	const NECK := Vector2(0, -380)
+	const HAND := Vector2(28, -275)  # in the throwing arm, from its shoulder pivot
+	var b := sin(t * 3.2)
+	var w := elf_win
+	var sad := elf_sad
+	var hop := absf(sin(t * 8.0)) * 26.0 * w
+	# where the rest hand must be: just above the ornament that is about to fly
+	var rest_rot := 0.3
+	var rest_hand := SHOULDER_R + HAND.rotated(rest_rot)
+	var hold := spawn_pos() + Vector2(0, STICK - 18.0)
+	var feet := hold - rest_hand * S
+	# shadow on the snow
+	var sh := 1.0 - hop / 70.0
+	draw_set_transform(feet + Vector2(0, -14), 0.0, Vector2(1.0, 0.32))
+	draw_circle(Vector2.ZERO, 66.0 * sh, Color(0, 0, 0, 0.22 * sh))
+	# body frame: feet at the origin, leaning towards the tree on a throw
+	var lean := throw_anim
+	var root := Transform2D(-0.05 * lean, Vector2(S * (1.0 + 0.01 * b), S * (1.0 + 0.02 * b - 0.04 * sad)), 0.0,
+		feet + Vector2(0, -10.0 * lean - hop + 6.0 * sad))
+	# the free arm swings back as the other one throws; up in the air on a win
+	var rf := lerpf(0.15 + 0.05 * b + 0.3 * lean, PI - 0.5 + 0.15 * sin(t * 10.0), w) + 0.1 * sad
+	draw_set_transform_matrix(root * Transform2D(rf, SHOULDER_L))
+	draw_texture(arm_f, -Vector2(50, 18))
+	draw_set_transform_matrix(root)
+	draw_texture(body, -Vector2(136, 410))
+	# the throwing arm: snaps straight at the tree, then settles back
+	var rt := lerpf(rest_rot - 0.33 * lean + 0.03 * b, -0.45 + 0.15 * sin(t * 10.0 + 1.0), w)
+	rt = lerpf(rt, PI - 0.25, sad)
+	var reload := clampf(-cooldown / 0.16, 0.0, 1.0)
+	var ext := 1.0 + 0.14 * lean - 0.1 * (1.0 - reload) * (1.0 - lean)
+	var arm_xf := root * Transform2D(rt, Vector2(1.0, ext), 0.0, SHOULDER_R)
+	draw_set_transform_matrix(arm_xf)
+	draw_texture(arm_t, -Vector2(72, 335))
+	_hand = arm_xf * HAND
+	# the head bobs, nods forward on a throw and hangs on a fail
+	var hxf := root * Transform2D(0.03 * sin(t * 1.7) - 0.04 * lean, Vector2.ONE * (1.0 - 0.06 * sad), 0.0,
+		NECK + Vector2(0, -150 - 4.0 * b - 12.0 * lean - 20.0 * sad))
+	draw_set_transform_matrix(hxf)
+	draw_texture(head, -Vector2(201, 210))
+	draw_set_transform(Vector2.ZERO)
+
+
 func _draw_elf() -> void:
 	var p := elf_pos()
 	var tex := Art.tex("elf")
+	_hand = Vector2.INF
+	var rigged: bool = Art.tex("elf_top_body") != null and Art.tex("elf_top_head") != null \
+		and Art.tex("elf_top_arm_throw") != null and Art.tex("elf_top_arm_free") != null
 	var lift := -10.0 * throw_anim
-	if tex:
+	if rigged:
+		_draw_elf_rig()
+	elif tex:
 		# The art raises its hand at the top left, so it is shifted right to put
-		# that hand under the throw line.
+		# that hand under the throw line. It moves around its feet: breathing,
+		# a stretch on each throw, hops when a level is won, a slump on a fail.
 		var h := 250.0
 		var sc := h / tex.get_height()
 		var w := tex.get_width() * sc
-		draw_texture_rect(tex, Rect2(p + Vector2(-w * 0.16, -h * 0.66 + lift), Vector2(w, h)), false)
+		var feet := p + Vector2(w * 0.34, h * 0.34)
+		var breath := sin(t * 3.2) * 0.018
+		var sx := 1.0 - breath * 0.6 - 0.06 * throw_anim
+		var sy := 1.0 + breath + 0.09 * throw_anim
+		var tilt := -0.07 * throw_anim
+		var hop := 0.0
+		var last: bool = tier_index >= level.tiers.size() - 1
+		if state == WON or (state == TRANSITION and last):
+			hop = absf(sin(t * 8.0)) * 26.0
+			sy += 0.04 * absf(cos(t * 8.0))
+		elif state == FAILED:
+			sx *= 1.04
+			sy *= 0.93
+			tilt = 0.09
+		var sh := 1.0 - hop / 70.0
+		draw_set_transform(feet + Vector2(0, -6), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, 62.0 * sh, Color(0, 0, 0, 0.22 * sh))
+		draw_set_transform_matrix(Transform2D(tilt, Vector2(sx, sy), 0.0, feet - Vector2(0, hop)))
+		draw_texture_rect(tex, Rect2(-w * 0.5, -h, w, h), false)
+		draw_set_transform(Vector2.ZERO)
 	else:
 		# body, belt, head, hat, ears
 		draw_colored_polygon(PackedVector2Array([p + Vector2(-48, 70), p + Vector2(48, 70), p + Vector2(26, -10), p + Vector2(-26, -10)]), Color("2e9e4f"))
@@ -712,7 +924,17 @@ func _draw_elf() -> void:
 		draw_line(p + Vector2(22, 0), hand, Color("2e9e4f"), 12.0)
 		draw_circle(hand, 9, Color("f6cfae"))
 	if state == PLAYING and left - flying.size() > 0 and cooldown <= 0.0:
-		_draw_ornament(spawn_pos() + Vector2(0, STICK), -PI * 0.5, Color("f6c343"), fire_next)
+		# the next ornament pops into the hand
+		var k := clampf(-cooldown / 0.16, 0.0, 1.0)
+		var s := 1.0 + 2.70158 * pow(k - 1.0, 3) + 1.70158 * pow(k - 1.0, 2)
+		var hold := spawn_pos() + Vector2(0, STICK + sin(t * 3.2) * 2.0)
+		if _hand != Vector2.INF:
+			hold = _hand + Vector2(0, 4)
+		_xf = Transform2D(0.0, Vector2(s, s), 0.0, hold * (1.0 - s))
+		draw_set_transform_matrix(_xf)
+		_draw_ornament(hold, PI * 0.5, Color("f6c343"), fire_next)
+		_xf = Transform2D.IDENTITY
+		draw_set_transform(Vector2.ZERO)
 	if shield:
 		draw_arc(p + Vector2(0, -20), 100, 0, TAU, 40, Color(0.55, 0.85, 1.0, 0.6 + 0.2 * sin(t * 6)), 5.0)
 
