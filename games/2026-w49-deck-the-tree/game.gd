@@ -15,7 +15,7 @@ enum { READY, PLAYING, TRANSITION, FAILED, WON }
 
 const SPEED := 3000.0  # ornament flight, px/s
 const STICK := 64.0  # pin length from the rim to the ball
-const BALL := 15.0
+const BALL := 22.0
 const COOLDOWN := 0.14
 const HIT_ARC := deg_to_rad(13.0)  # candies and stars count within this
 const ORNAMENT_COLORS := [Color("e8333a"), Color("f6c343"), Color("3d8bfd"), Color("d9dde8"),
