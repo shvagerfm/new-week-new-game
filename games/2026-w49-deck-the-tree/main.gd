@@ -34,6 +34,9 @@ var intro_label: Label
 var hand: TextureRect
 var map_grid: VBoxContainer
 var _last_reward := ""
+var _popup_tw: Tween
+var _popup_y := NAN
+var _blur: Shader
 
 
 func _ready() -> void:
@@ -311,6 +314,7 @@ func _map_node(i: int) -> Control:
 		b.modulate = Color(1, 1, 1, 0.85)
 	b.pressed.connect(func(): sfx.play("click"))
 	b.pressed.connect(_start_level.bind(i))
+	_juice(b)
 	cell.add_child(b)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -449,6 +453,7 @@ func _booster_button(k: String) -> Button:
 		b.text = Loc.t(k)
 		b.add_theme_font_size_override("font_size", 20)
 	b.pressed.connect(func(): sfx.play("click"))
+	_juice(b)
 	var badge := _label("", 22)
 	badge.name = "Badge"
 	var bs := StyleBoxFlat.new()
@@ -538,14 +543,22 @@ func _on_booster(k: String) -> void:
 func _popup(text: String, color: Color) -> void:
 	popup_label.text = text
 	popup_label.add_theme_color_override("font_color", color)
+	if is_nan(_popup_y):
+		_popup_y = popup_label.position.y
+	popup_label.position.y = _popup_y
 	popup_label.modulate.a = 1.0
-	popup_label.scale = Vector2.ONE
+	popup_label.scale = Vector2.ONE * 0.3
+	popup_label.rotation = -0.08
 	popup_label.pivot_offset = popup_label.size * 0.5
+	if _popup_tw:
+		_popup_tw.kill()
 	var tw := create_tween()
-	tw.tween_property(popup_label, "scale", Vector2.ONE * 1.15, 0.12)
-	tw.tween_property(popup_label, "scale", Vector2.ONE, 0.12)
-	tw.tween_interval(0.5)
-	tw.tween_property(popup_label, "modulate:a", 0.0, 0.4)
+	_popup_tw = tw
+	tw.tween_property(popup_label, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(popup_label, "rotation", 0.0, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.45)
+	tw.tween_property(popup_label, "modulate:a", 0.0, 0.3)
+	tw.parallel().tween_property(popup_label, "position:y", _popup_y - 40.0, 0.3)
 
 
 # ------------------------------------------------------------------ flow
@@ -784,6 +797,12 @@ func _panel(title := "") -> Control:
 	dim.color = Color(0, 0, 0, 0.55)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	# the game behind the panel blurs and darkens
+	var mat := ShaderMaterial.new()
+	mat.shader = _blur_shader()
+	mat.set_shader_parameter("amount", 0.0)
+	dim.material = mat
+	dim.create_tween().tween_method(func(v: float): mat.set_shader_parameter("amount", v), 0.0, 1.0, 0.25)
 	panel_layer.add_child(dim)
 	var pc := PanelContainer.new()
 	pc.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -825,6 +844,35 @@ func _ribbon(text: String, size: int, height: float) -> Control:
 	l.add_theme_constant_override("outline_size", 9)
 	c.add_child(l)
 	return c
+
+
+func _blur_shader() -> Shader:
+	if _blur == null:
+		_blur = Shader.new()
+		_blur.code = """shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
+uniform float amount = 1.0;
+void fragment() {
+	vec2 px = SCREEN_PIXEL_SIZE * 3.0 * amount;
+	vec3 c = vec3(0.0);
+	for (int x = -2; x <= 2; x++) {
+		for (int y = -2; y <= 2; y++) {
+			c += texture(screen_tex, SCREEN_UV + vec2(float(x), float(y)) * px).rgb;
+		}
+	}
+	c /= 25.0;
+	COLOR = vec4(c * mix(1.0, 0.5, amount), 1.0);
+}
+"""
+	return _blur
+
+
+## Buttons sink a little while pressed.
+func _juice(b: Button) -> void:
+	b.resized.connect(func(): b.pivot_offset = b.size * 0.5)
+	b.button_down.connect(func(): b.create_tween().tween_property(b, "scale", Vector2.ONE * 0.93, 0.06))
+	b.button_up.connect(func(): b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.18) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 
 
 func _clear_panels() -> void:
@@ -869,6 +917,7 @@ func _button(text: String, size: int, variant := "", icon := "") -> Button:
 		b.icon = _ui(icon)
 		b.add_theme_constant_override("icon_max_width", int(size * 1.15))
 	b.pressed.connect(func(): sfx.play("click"))
+	_juice(b)
 	return b
 
 
@@ -883,6 +932,7 @@ func _round_button(icon: String, side: float) -> Button:
 	if b.icon == null:
 		b.text = {"icon_back": "←", "icon_pause": "❚❚"}.get(icon, "•")
 	b.pressed.connect(func(): sfx.play("click"))
+	_juice(b)
 	return b
 
 
