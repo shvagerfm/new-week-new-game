@@ -32,6 +32,7 @@ var booster_btns := {}
 var popup_label: Label
 var intro_label: Label
 var hand: TextureRect
+var preview: Tree3D
 var map_grid: VBoxContainer
 var _last_reward := ""
 var _popup_tw: Tween
@@ -53,6 +54,9 @@ func _ready() -> void:
 	game.failed.connect(_on_failed)
 	game.changed.connect(_refresh_hud)
 	game.popup.connect(_popup)
+	game.tier_finished.connect(func(_i):
+		# the tier flies into the corner first, then appears on the 3D tree
+		get_tree().create_timer(0.8).timeout.connect(_update_preview))
 	game.sound.connect(func(n): sfx.play(n))
 	ui = CanvasLayer.new()
 	add_child(ui)
@@ -390,6 +394,14 @@ func _build_hud() -> Control:
 	hud_boss.offset_bottom = 252
 	hud_boss.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hud_boss)
+	if Art.tex("tree_needles"):
+		preview = Tree3D.new()
+		preview.spin_speed = 0.5
+		preview.show_lights = false
+		preview.position = Vector2(4, 140)
+		preview.size = Vector2(140, 220)
+		root.add_child(preview)
+		game.preview_3d = true
 	hud_quiver = QuiverView.new()
 	hud_quiver.game = game
 	hud_quiver.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -571,6 +583,7 @@ func _start_level(i: int) -> void:
 	map_screen.hide()
 	hud.show()
 	game.start(i)
+	_update_preview()
 	_refresh_hud()
 	hand.visible = i == 0
 	var intro := ""
@@ -584,6 +597,11 @@ func _start_level(i: int) -> void:
 		var tw := create_tween()
 		tw.tween_interval(2.6)
 		tw.tween_property(intro_label, "modulate:a", 0.0, 0.6)
+
+
+func _update_preview() -> void:
+	if preview and not game.level.is_empty():
+		preview.show_tree(game.level, game.done_tiers, game.done_tiers.size() >= game.level.tiers.size())
 
 
 func _on_won(time: float, all_candies: bool) -> void:
@@ -622,12 +640,19 @@ func _show_win(s: int, time: float, prev_best: float) -> void:
 		holder.resized.connect(func(): burst.position = holder.size * 0.5 - burst.size * 0.5)
 		var spin := burst.create_tween().set_loops()
 		spin.tween_property(burst, "rotation", TAU, 14.0).from(0.0)
-	var tv := TreeView.new()
-	tv.set_anchors_preset(Control.PRESET_FULL_RECT)
-	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tv.level = game.level
-	tv.done = game.done_tiers
-	holder.add_child(tv)
+	if Art.tex("tree_needles"):
+		var t3 := Tree3D.new()
+		t3.set_anchors_preset(Control.PRESET_FULL_RECT)
+		t3.spin_speed = 0.9
+		holder.add_child(t3)
+		t3.show_tree(game.level, game.done_tiers, true)
+	else:
+		var tv := TreeView.new()
+		tv.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.level = game.level
+		tv.done = game.done_tiers
+		holder.add_child(tv)
 	# three stars that pop in one by one
 	var row_s := HBoxContainer.new()
 	row_s.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -709,7 +734,9 @@ func _on_failed(reason: String) -> void:
 		key = "fail_ice"
 	elif reason == "stars":
 		key = "fail_stars"
-	if _ui("fail_ornament"):
+	if Art.tex("elf_cry"):
+		box.add_child(_crying_elf())
+	elif _ui("fail_ornament"):
 		var broken := _tex_rect("fail_ornament", Vector2(0, 190))
 		broken.resized.connect(func(): broken.pivot_offset = broken.size * 0.5)
 		box.add_child(broken)
@@ -823,6 +850,34 @@ func _panel(title := "") -> Control:
 	tw.parallel().tween_property(pc, "scale", Vector2.ONE, 0.18)
 	pc.resized.connect(func(): pc.pivot_offset = pc.size * 0.5)
 	return dim
+
+
+## The crying elf on the fail panel: sobs, shakes its head, tears drip.
+func _crying_elf() -> Control:
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(0, 250)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.clip_contents = true
+	var elf := TextureRect.new()
+	elf.texture = Art.tex("elf_cry")
+	elf.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	elf.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	elf.size = Vector2(260, 260)
+	elf.pivot_offset = Vector2(130, 260)
+	elf.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(elf)
+	var tears := Tears.new()
+	tears.elf = elf
+	tears.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tears.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(tears)
+	holder.resized.connect(func(): elf.position = Vector2((holder.size.x - 260) * 0.5, holder.size.y - 250))
+	var sob := elf.create_tween().set_loops()
+	sob.tween_property(elf, "scale", Vector2(1.03, 0.96), 0.16).set_trans(Tween.TRANS_SINE)
+	sob.parallel().tween_property(elf, "rotation", -0.03, 0.16)
+	sob.tween_property(elf, "scale", Vector2(0.98, 1.03), 0.2).set_trans(Tween.TRANS_SINE)
+	sob.parallel().tween_property(elf, "rotation", 0.03, 0.2)
+	return holder
 
 
 ## A red ribbon with a title on it (panel headers, world names on the map).
@@ -1093,6 +1148,43 @@ class BossBar extends Control:
 		if k > 0.0:
 			draw_texture_rect_region(fl, Rect2(slot.position, Vector2(slot.size.x * k, slot.size.y)),
 				Rect2(0, 0, fl.get_width() * k, fl.get_height()))
+
+
+## Tears dripping from the crying elf's eyes.
+class Tears extends Control:
+	var elf: TextureRect
+	var drops := []
+	var t := 0.0
+	var next := 0.0
+
+	func _process(delta: float) -> void:
+		t += delta
+		next -= delta
+		var tex := Art.tex("tear")
+		if next <= 0.0 and elf:
+			next = randf_range(0.08, 0.18)
+			# eye corners in the 512 px picture, then into this control
+			for e in [[Vector2(112, 300), -1.0], [Vector2(326, 306), 1.0]]:
+				if randf() < 0.7:
+					var p: Vector2 = elf.position + elf.size * (e[0] / 512.0)
+					drops.append({p = p, v = Vector2(e[1] * randf_range(40, 140), randf_range(-160, -40)), life = 1.2})
+		for d in drops:
+			d.v.y += 900.0 * delta
+			d.p += d.v * delta
+			d.life -= delta
+		drops = drops.filter(func(d): return d.life > 0.0 and d.p.y < size.y + 20)
+		queue_redraw()
+
+	func _draw() -> void:
+		var tex := Art.tex("tear")
+		for d in drops:
+			var a := clampf(d.life * 2.0, 0.0, 1.0)
+			if tex:
+				draw_set_transform(d.p, d.v.angle() + PI * 0.5 + PI, Vector2.ONE * 0.22)
+				draw_texture(tex, -tex.get_size() * 0.5, Color(1, 1, 1, a))
+			else:
+				draw_circle(d.p, 5.0, Color(0.6, 0.85, 1.0, a))
+		draw_set_transform(Vector2.ZERO)
 
 
 ## Paper confetti falling over the win panel for a few seconds.
