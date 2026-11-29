@@ -111,24 +111,29 @@ static func draw(g: Game, vp: Vector2, theme: Dictionary) -> void:
 		g.draw_circle(p, 2.0 + 2.0 * s.z, Color(1, 1, 1, 0.55 * s.z))
 
 
-## The front elf: body, a waving arm on a shoulder pivot, a hop, a blink.
+## The front elf: body, a waving arm on a shoulder pivot, breathing, a slow
+## weight shift from foot to foot and a blink. No hopping: he stands still.
 static func _draw_front_elf(g: Game, it: float, c: float, a: float) -> void:
 	var body := Art.tex("intro/elf_front_body")
 	var arm := Art.tex("intro/elf_front_arm")
 	if body == null or a <= 0.0:
 		return
 	var s := 0.6 * (1.0 + 0.25 * c)  # the camera rises past him: he grows and drops away
-	var hop := absf(sin(it * 4.4)) * 12.0 * (1.0 - c)
-	var feet := Vector2(215, 1170.0 + c * 200.0 - hop)
+	var feet := Vector2(215, 1170.0 + c * 200.0)
 	var col := Color(1, 1, 1, a)
 	# shadow on the snow
-	g.draw_set_transform(Vector2(feet.x, feet.y + hop), 0.0, Vector2(1.0, 0.25))
-	g.draw_circle(Vector2.ZERO, 120.0 * s * (1.0 - hop / 60.0), Color(0, 0, 0, 0.2 * a))
-	var squash := 1.0 + 0.03 * sin(it * 8.8)
-	var root := Transform2D(0.0, Vector2(s / squash, s * squash), 0.0, feet) * Transform2D(0.0, -BODY_FEET)
+	g.draw_set_transform(feet, 0.0, Vector2(1.0, 0.25))
+	g.draw_circle(Vector2.ZERO, 120.0 * s, Color(0, 0, 0, 0.2 * a))
+	var breath := sin(it * 2.4)
+	var sway := 0.018 * sin(it * 1.3)  # leaning a little from one foot to the other
+	var root := Transform2D(sway, Vector2(s * (1.0 - 0.004 * breath), s * (1.0 + 0.01 * breath)), 0.0, feet) \
+		* Transform2D(0.0, -BODY_FEET)
 	if arm:
 		# the arm goes behind the body so its shoulder end hides under the sleeve
-		var wave := -0.45 + 0.42 * sin(it * 9.0)
+		# the hand comes up, then waves side to side in an easy rhythm and
+		# settles a little lower as the camera starts to move
+		var up := smoothstep(0.0, 0.35, it)
+		var wave := lerpf(-1.1, -0.32, up) + 0.24 * sin(it * 6.0) * up * (1.0 - 0.6 * c)
 		g.draw_set_transform_matrix(root * Transform2D(wave, SHOULDER) * Transform2D(0.0, -ARM_PIVOT))
 		g.draw_texture(arm, Vector2.ZERO, col)
 	g.draw_set_transform_matrix(root)
