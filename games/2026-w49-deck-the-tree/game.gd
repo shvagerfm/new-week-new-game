@@ -1005,7 +1005,7 @@ func _draw_elf_rig() -> void:
 	var b := sin(t * 3.2)
 	var w := elf_win
 	var sad := elf_sad
-	var hop := absf(sin(t * 8.0)) * 26.0 * w
+	var hop := (5.0 + 3.0 * sin(t * 3.0)) * w  # a happy stretch up on a win, no bouncing
 	# where the rest hand must be: just above the ornament that is about to fly
 	var rest_rot := 0.3
 	var rest_hand := SHOULDER_R + HAND.rotated(rest_rot)
@@ -1020,13 +1020,13 @@ func _draw_elf_rig() -> void:
 	var root := Transform2D(-0.05 * lean, Vector2(S * (1.0 + 0.01 * b), S * (1.0 + 0.02 * b - 0.04 * sad)), 0.0,
 		feet + Vector2(0, -10.0 * lean - hop + 6.0 * sad))
 	# the free arm swings back as the other one throws; up in the air on a win
-	var rf := lerpf(0.15 + 0.05 * b + 0.3 * lean, PI - 0.5 + 0.15 * sin(t * 10.0), w) + 0.1 * sad
+	var rf := lerpf(0.15 + 0.05 * b + 0.3 * lean, PI - 0.5 + 0.18 * sin(t * 4.5), w) + 0.1 * sad
 	draw_set_transform_matrix(root * Transform2D(rf, SHOULDER_L))
 	draw_texture(arm_f, -Vector2(50, 18), _fade(Color.WHITE))
 	draw_set_transform_matrix(root)
 	draw_texture(body, -Vector2(136, 410), _fade(Color.WHITE))
 	# the throwing arm: snaps straight at the tree, then settles back
-	var rt := lerpf(rest_rot - 0.33 * lean + 0.03 * b, -0.45 + 0.15 * sin(t * 10.0 + 1.0), w)
+	var rt := lerpf(rest_rot - 0.33 * lean + 0.03 * b, -0.45 + 0.18 * sin(t * 4.5 + 1.6), w)
 	rt = lerpf(rt, PI - 0.25, sad)
 	var reload := clampf(-cooldown / 0.16, 0.0, 1.0)
 	var ext := 1.0 + 0.14 * lean - 0.1 * (1.0 - reload) * (1.0 - lean)
@@ -1096,7 +1096,7 @@ func _draw_elf() -> void:
 	elif tex:
 		# The art raises its hand at the top left, so it is shifted right to put
 		# that hand under the throw line. It moves around its feet: breathing,
-		# a stretch on each throw, hops when a level is won, a slump on a fail.
+		# a stretch on each throw, a happy stretch up on a win, a slump on a fail.
 		var h := 250.0
 		var sc := h / tex.get_height()
 		var w := tex.get_width() * sc
@@ -1107,8 +1107,7 @@ func _draw_elf() -> void:
 		var tilt := -0.07 * throw_anim
 		var hop := 0.0
 		if state == WON or (state == TRANSITION and _final):
-			hop = absf(sin(t * 8.0)) * 26.0
-			sy += 0.04 * absf(cos(t * 8.0))
+			hop = 5.0 + 3.0 * sin(t * 3.0)
 		elif state == FAILED:
 			sx *= 1.04
 			sy *= 0.93
