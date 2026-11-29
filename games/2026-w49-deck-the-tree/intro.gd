@@ -25,7 +25,8 @@ var _vp: SubViewport
 var _cam: Camera3D
 var _env: Environment
 var _height := 16.0  # the camera's final height, set from the screen size
-var _sky_col := Color("9fb6dd")
+var _sky_col := Color("9fb6dd")  # the fog: the colour of the sky at the horizon
+var _fog := 0.02  # fog density at the start; less indoors
 var _ground_is_bg := false  # the 3D ground is the level's own background picture
 
 
@@ -54,6 +55,17 @@ func setup(game: Game) -> void:
 	for c in _vp.get_children():
 		if c is WorldEnvironment:
 			_env = (c as WorldEnvironment).environment
+	var sky := _world_tex("intro/sky_", "intro/front_sky")
+	if sky:
+		var img := sky.get_image()
+		if img:
+			if img.is_compressed():
+				img.decompress()
+			img = img.get_region(Rect2i(0, img.get_height() - 8, img.get_width(), 8))
+			img.resize(1, 1, Image.INTERPOLATE_BILINEAR)
+			_sky_col = img.get_pixel(0, 0).lerp(Color.WHITE, 0.15)
+	if g.level.get("theme", "") == "workshop":
+		_fog = 0.006
 	if _env:
 		_env.fog_enabled = true
 		_env.fog_light_color = _sky_col
@@ -81,7 +93,7 @@ func _build_ground(size: Vector2) -> void:
 	# join up into a forest) and a plain of snow of its colour beyond, out to
 	# the horizon. An odd number of tiles keeps one centred on the screen.
 	var tile := size / PXU
-	var n := 3
+	var n := 1 if g.level.get("theme", "") == "workshop" else 3  # one room, not three
 	var plain := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = tile * n
@@ -133,7 +145,7 @@ func _place_camera(t: float) -> void:
 	var up := Vector3(0.0, cos(th), -sin(th))
 	_cam.global_transform = Transform3D(Basis.looking_at(target - pos, up), pos)
 	if _env:
-		_env.fog_density = 0.02 * pow(1.0 - t, 2.0)
+		_env.fog_density = _fog * pow(1.0 - t, 2.0)
 
 
 ## Where a game-screen point on the ground is now, and how much bigger things
