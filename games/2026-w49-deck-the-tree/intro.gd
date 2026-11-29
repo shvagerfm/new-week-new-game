@@ -225,7 +225,7 @@ func _cover(vp: Vector2, theme: Dictionary, a: float) -> void:
 
 ## The night sky down to the horizon line, and the dark forest standing on it.
 func _sky(vp: Vector2, horizon: float) -> void:
-	var sky := Art.tex("intro/front_sky")
+	var sky := _world_tex("intro/sky_", "intro/front_sky")
 	if sky:
 		var w := vp.x
 		var h := sky.get_height() * (w / sky.get_width())
@@ -233,12 +233,18 @@ func _sky(vp: Vector2, horizon: float) -> void:
 		g.draw_texture_rect(sky, Rect2(0.0, horizon + 60.0 - h, w, h), false)
 	else:
 		g.draw_rect(Rect2(0.0, 0.0, vp.x, horizon + 60.0), Color("173057"))
-	var forest := Art.tex("intro/front_forest")
+	var forest := _world_tex("intro/horizon_", "intro/front_forest")
 	if forest:
 		var w2 := vp.x * 1.1
 		var h2 := forest.get_height() * (w2 / forest.get_width())
 		var b := _alpha_bottom(forest)
 		g.draw_texture_rect(forest, Rect2((vp.x - w2) * 0.5, horizon + 6.0 - h2 * b, w2, h2), false)
+
+
+## A world's own picture (prefix + theme), or the forest one.
+func _world_tex(prefix: String, fallback: String) -> Texture2D:
+	var t := Art.tex(prefix + String(g.level.get("theme", "forest")))
+	return t if t else Art.tex(fallback)
 
 
 ## The lowest painted row of a picture, as a share of its height (cached).
