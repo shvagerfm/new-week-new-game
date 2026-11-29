@@ -38,6 +38,7 @@ var _last_reward := ""
 var _popup_tw: Tween
 var _popup_y := NAN
 var _blur: Shader
+var _last_started := -1  # a retry of the same level skips the intro
 
 
 func _ready() -> void:
@@ -100,7 +101,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _throw() -> void:
-	hand.hide()
+	if game.state != Game.INTRO:
+		hand.hide()
 	game.throw()
 
 
@@ -495,9 +497,11 @@ func _booster_button(k: String) -> Button:
 	return b
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if screen == "play" and hud_time:
 		hud_time.text = Loc.t("time") % game.elapsed
+		# the HUD stays hidden through the level-start intro, then fades in
+		hud.modulate.a = move_toward(hud.modulate.a, 0.0 if game.state == Game.INTRO else 1.0, delta * 3.0)
 
 
 func _refresh_hud() -> void:
@@ -582,7 +586,10 @@ func _start_level(i: int) -> void:
 	title_screen.hide()
 	map_screen.hide()
 	hud.show()
-	game.start(i)
+	game.start(i, i != _last_started)
+	_last_started = i
+	var wait := Game.INTRO_LEN if game.state == Game.INTRO else 0.0
+	hud.modulate.a = 0.0 if wait > 0.0 else 1.0
 	_update_preview()
 	_refresh_hud()
 	hand.visible = i == 0
@@ -590,12 +597,15 @@ func _start_level(i: int) -> void:
 	if INTROS.has(i):
 		intro = Loc.t(INTROS[i])
 	if Levels.is_boss(i):
-		_popup(Loc.t("boss") + "!", Color("ff7a6e"))
+		if wait > 0.0:
+			get_tree().create_timer(wait).timeout.connect(_popup.bind(Loc.t("boss") + "!", Color("ff7a6e")))
+		else:
+			_popup(Loc.t("boss") + "!", Color("ff7a6e"))
 	if intro != "":
 		intro_label.text = intro
 		intro_label.modulate.a = 1.0
 		var tw := create_tween()
-		tw.tween_interval(2.6)
+		tw.tween_interval(2.6 + wait)
 		tw.tween_property(intro_label, "modulate:a", 0.0, 0.6)
 
 

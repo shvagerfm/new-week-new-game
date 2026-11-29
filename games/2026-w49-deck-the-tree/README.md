@@ -49,6 +49,7 @@ All ads go through the `Ads` autoload; a test ad stands in until an SDK is chose
 | `game.gd` | One level: spin, throws, collisions, boosters, bosses, drawing |
 | `levels.gd` | The 50 levels (5 worlds × 10) and how tiers are built from each entry |
 | `rotor.gd` | Spin programs: steady, reversing, pulsing, random |
+| `intro.gd`, `art/intro/` | Level-start intro: the elf waves in a front view, the camera rises and tilts to the top-down game view (tap skips; a retry of the same level skips it) |
 | `tree_art.gd`, `views.gd`, `quiver_view.gd` | The growing tree, the title/win tree, the ornaments left: real colours on a gold cord, the next one in a slot with the count |
 | `art.gd`, `art/PROMPTS.md` | Optional PNG art and the ChatGPT prompts to make it |
 | `art/ui/`, `art/UI-PROMPTS.md` | Menu and UI skins (buttons, panel, ribbon, level nodes, booster icons, boss bar) and their prompts |
