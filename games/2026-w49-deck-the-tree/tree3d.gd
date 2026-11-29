@@ -12,7 +12,9 @@ const SEG := 40
 
 var spin_speed := 0.6  # radians per second
 var show_lights := true
+var bare := false  # every tier in needles, no ornaments or lights: the tree before the level
 
+var _cam: Camera3D
 var _vp: SubViewport
 var _pivot: Node3D
 var _tiers_root: Node3D
@@ -45,11 +47,11 @@ func _init() -> void:
 	sun.light_energy = 1.25
 	sun.rotation = Vector3(deg_to_rad(-35), deg_to_rad(-40), 0)
 	_vp.add_child(sun)
-	var cam := Camera3D.new()
-	cam.fov = 30.0
-	cam.position = Vector3(0, 2.9, 9.6)
-	cam.rotation.x = deg_to_rad(-4)
-	_vp.add_child(cam)
+	_cam = Camera3D.new()
+	_cam.fov = 30.0
+	_cam.position = Vector3(0, 3.2, 10.2)  # frames the pot up to the star
+	_cam.rotation.x = deg_to_rad(-4)
+	_vp.add_child(_cam)
 	_pivot = Node3D.new()
 	_vp.add_child(_pivot)
 	_build_static()
@@ -87,6 +89,25 @@ func show_tree(level: Dictionary, done: Array, complete := false) -> void:
 		tw.tween_property(node, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## Lends the 3D world to another camera (the level-start intro): the tree is
+## drawn off screen into a viewport of this size and stops spinning. Returns
+## the viewport; the caller adds its own camera, ground and lights to it.
+func detach_view(px: Vector2i) -> SubViewport:
+	stretch = false
+	spin_speed = 0.0
+	self_modulate.a = 0.0
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vp.size = px
+	_vp.transparent_bg = true
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_cam.current = false
+	return _vp
+
+
+func pivot() -> Node3D:
+	return _pivot
+
+
 # ------------------------------------------------------------------ building
 
 func _build_static() -> void:
@@ -106,7 +127,10 @@ func _build_static() -> void:
 	_star.pixel_size = 0.0034
 	_star.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_star.shaded = false
-	_star.position = Vector3(0, 4.25, 0)
+	# above the tip and drawn over the needles: at the tip the cone hid half of it
+	_star.position = Vector3(0, 4.42, 0)
+	_star.no_depth_test = true
+	_star.render_priority = 10
 	_star.visible = false
 	_vp.add_child(_star)  # not on the pivot: a billboard anyway
 
@@ -137,11 +161,11 @@ func _build_tiers(done: Array) -> void:
 		node.position.y = yb
 		var cone := MeshInstance3D.new()
 		cone.mesh = _frustum(rt, rb, yt - yb, 0.0, 3.0, false)
-		var finished := i < done.size()
+		var finished := bare or i < done.size()
 		cone.material_override = needles if finished else ghost
 		node.add_child(cone)
 		_tiers_root.add_child(node)
-		if not finished:
+		if not finished or bare:
 			continue
 		var colors: Array = done[i]
 		var count := clampi(colors.size(), 3, 14)
