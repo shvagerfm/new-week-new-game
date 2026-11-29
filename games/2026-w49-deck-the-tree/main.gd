@@ -4,6 +4,7 @@ extends Node
 ## All UI is built in code with one shared Theme. Skins come from art/ui/*.png
 ## (see art/UI-PROMPTS.md); a missing file falls back to flat colours.
 
+const TEXT_DROP := 0.2  # how far a button label drops, as a share of its font size (see _center_text)
 const INTROS := {0: "tap_to_throw", 4: "intro_candies", 20: "intro_ice", 30: "intro_stars",
 	31: "intro_move", 40: "intro_pulse"}
 
@@ -1010,6 +1011,7 @@ func _button(text: String, size: int, variant := "", icon := "") -> Button:
 	b.add_theme_font_size_override("font_size", size)
 	b.custom_minimum_size = Vector2(0, 88)
 	b.focus_mode = Control.FOCUS_NONE
+	_center_text(b, size, variant)
 	if icon != "" and _ui(icon):
 		# The icon is a child at the edge, not Button.icon: Godot centres the text
 		# in the space left beside an icon, which pushed labels off the middle.
@@ -1017,9 +1019,9 @@ func _button(text: String, size: int, variant := "", icon := "") -> Button:
 		var ic := _tex_rect(icon)
 		ic.name = "Icon"
 		ic.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-		# the pill's lip at the bottom puts its visual middle a little higher
-		ic.offset_top = -side * 0.5 - 3
-		ic.offset_bottom = side * 0.5 - 3
+		# on the middle of the pill face, level with the label (see _center_text)
+		ic.offset_top = -side * 0.5 + 1
+		ic.offset_bottom = side * 0.5 + 1
 		ic.offset_left = 30
 		ic.offset_right = 30 + side
 		if variant == "Gold":
@@ -1030,6 +1032,22 @@ func _button(text: String, size: int, variant := "", icon := "") -> Button:
 	b.pressed.connect(func(): sfx.play("click"))
 	_juice(b)
 	return b
+
+
+## Lowers a button's label onto the middle of the pill. Godot centres the whole
+## line box, and Nunito's tall ascent leaves the letters sitting high, more so
+## the bigger the font, so each button gets its own copy of the skins with the
+## content margins shifted by a share of the font size.
+func _center_text(b: Button, size: int, variant: String) -> void:
+	var type := variant if variant != "" else "Button"
+	var d := roundf(size * TEXT_DROP)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		if not theme_ui.has_stylebox(st, type):
+			continue
+		var sb: StyleBox = theme_ui.get_stylebox(st, type).duplicate()
+		sb.content_margin_top += d
+		sb.content_margin_bottom = maxf(sb.content_margin_bottom - d, 0.0)
+		b.add_theme_stylebox_override(st, sb)
 
 
 ## Puts a _button's icon on the right edge (an arrow pointing on).
