@@ -888,7 +888,7 @@ func _panel(title := "") -> Control:
 	return dim
 
 
-## The crying elf on the fail panel: sobs, shakes its head, tears drip.
+## The crying elf on the fail panel: he stands still, only the tears drip.
 func _crying_elf() -> Control:
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(0, 250)
@@ -908,11 +908,6 @@ func _crying_elf() -> Control:
 	tears.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(tears)
 	holder.resized.connect(func(): elf.position = Vector2((holder.size.x - 260) * 0.5, holder.size.y - 250))
-	var sob := elf.create_tween().set_loops()
-	sob.tween_property(elf, "scale", Vector2(1.03, 0.96), 0.16).set_trans(Tween.TRANS_SINE)
-	sob.parallel().tween_property(elf, "rotation", -0.03, 0.16)
-	sob.tween_property(elf, "scale", Vector2(0.98, 1.03), 0.2).set_trans(Tween.TRANS_SINE)
-	sob.parallel().tween_property(elf, "rotation", 0.03, 0.2)
 	return holder
 
 

@@ -19,7 +19,7 @@ const BALL := 22.0
 const COOLDOWN := 0.14
 const HIT_ARC := deg_to_rad(13.0)  # candies and stars count within this
 const TRANS := 1.35  # seconds from one tier to the next
-const INTRO_LEN := 3.9  # the level-start intro: front view, camera tilt, top view
+const INTRO_LEN := 4.6  # the level-start intro: front view, 3D camera crane, top view
 const ORNAMENT_COLORS := [Color("e8333a"), Color("f6c343"), Color("3d8bfd"), Color("d9dde8"),
 	Color("a355e0"), Color("ff7ac8")]
 const THEMES := {
@@ -92,6 +92,12 @@ var rise := 0.0  # extra snow drift while rising
 var motes: Array = []  # {from, to, delay, k}
 var preview_target := Vector2(74, 270)  # where finished tiers land on the corner tree
 var intro_t := 0.0
+var intro: Intro  # the 3D camera move at the start of a level, while state == INTRO
+## Where the elf and the sack are drawn, on top of their game spots: the intro
+## moves and scales them with its 3D camera. Identity in the game itself.
+var _view := Transform2D.IDENTITY
+var toss_t := -1.0  # >= 0: the elf tosses the next ornament up and catches it (the intro)
+const TOSS_PERIOD := 1.15
 
 
 func _ready() -> void:
@@ -128,9 +134,15 @@ func start(index: int, with_intro := false) -> void:
 	glow = 0.0
 	_begin_tier()
 	state = PLAYING
+	if intro:
+		intro.queue_free()
+		intro = null
 	if with_intro and Intro.available():
 		state = INTRO
 		intro_t = 0.0
+		intro = Intro.new()
+		add_child(intro)
+		intro.setup(self)
 
 
 func _begin_tier() -> void:
@@ -180,9 +192,12 @@ func next_color(i: int) -> Color:
 func _layout(at_t: float) -> void:
 	var vp := get_viewport_rect().size
 	var base_r: float = tier.get("radius", 160.0)
-	var top := 250.0
+	# a third of the way down the screen, clear of the HUD at the top
+	var top := 150.0
+	if Levels.is_boss(level.get("index", 0)):
+		top = 215.0  # the boss health bar sits under the title
 	var bottom := vp.y - 330.0
-	var cy := clampf(lerpf(top, bottom, 0.42), top + base_r + 40.0, bottom - base_r - STICK - 60.0)
+	var cy := clampf(vp.y * 0.34, top + base_r + STICK + 10.0, bottom - base_r - STICK - 60.0)
 	center = Vector2(vp.x * 0.5 + sin(at_t * 1.25) * tier.get("move", 0.0), cy)
 	radius = base_r * (1.0 + tier.get("pulse", 0.0) * sin(at_t * 2.2))
 
@@ -310,6 +325,10 @@ func _process(delta: float) -> void:
 		rot += deg_to_rad(rotor.step(dt)) * dt * smoothstep(3.0, INTRO_LEN, intro_t)
 		if intro_t >= INTRO_LEN:
 			state = PLAYING
+			toss_t = -1.0
+			_view = Transform2D.IDENTITY
+			intro.queue_free()
+			intro = null
 			changed.emit()
 		queue_redraw()
 		return
@@ -673,7 +692,8 @@ func _draw() -> void:
 	var vp := get_viewport_rect().size
 	var theme: Dictionary = THEMES.get(level.get("theme", "forest"), THEMES.forest)
 	if state == INTRO:
-		Intro.draw(self, vp, theme)
+		if intro:
+			intro.draw(vp, theme)
 		return
 	_draw_background(vp, theme)
 	if state == READY:
@@ -1013,11 +1033,11 @@ func _draw_elf_rig() -> void:
 	var feet := hold - rest_hand * S
 	# shadow on the snow
 	var sh := 1.0 - hop / 70.0
-	draw_set_transform(feet + Vector2(0, -14), 0.0, Vector2(1.0, 0.32))
+	draw_set_transform_matrix(_view * Transform2D(0.0, Vector2(1.0, 0.32), 0.0, feet + Vector2(0, -14)))
 	draw_circle(Vector2.ZERO, 66.0 * sh, _fade(Color(0, 0, 0, 0.22 * sh)))
 	# body frame: feet at the origin, leaning towards the tree on a throw
 	var lean := throw_anim
-	var root := Transform2D(-0.05 * lean, Vector2(S * (1.0 + 0.01 * b), S * (1.0 + 0.02 * b - 0.04 * sad)), 0.0,
+	var root := _view * Transform2D(-0.05 * lean, Vector2(S * (1.0 + 0.01 * b), S * (1.0 + 0.02 * b - 0.04 * sad)), 0.0,
 		feet + Vector2(0, -10.0 * lean - hop + 6.0 * sad))
 	# the free arm swings back as the other one throws; up in the air on a win
 	var rf := lerpf(0.15 + 0.05 * b + 0.3 * lean, PI - 0.5 + 0.18 * sin(t * 4.5), w) + 0.1 * sad
@@ -1028,6 +1048,14 @@ func _draw_elf_rig() -> void:
 	# the throwing arm: snaps straight at the tree, then settles back
 	var rt := lerpf(rest_rot - 0.33 * lean + 0.03 * b, -0.45 + 0.18 * sin(t * 4.5 + 1.6), w)
 	rt = lerpf(rt, PI - 0.25, sad)
+	# the intro: a slow toss and catch. The hand lifts as the ornament leaves it,
+	# comes down to meet it and dips a little with its weight.
+	var toss_k := 0.0
+	var ph := 0.0
+	if toss_t >= 0.0:
+		toss_k = 1.0 - smoothstep(0.25, 0.7, intro.crane if intro else 1.0)
+		ph = fposmod(toss_t / TOSS_PERIOD, 1.0)
+		rt = rest_rot - 0.2 * sin(TAU * ph) * toss_k
 	var reload := clampf(-cooldown / 0.16, 0.0, 1.0)
 	var ext := 1.0 + 0.14 * lean - 0.1 * (1.0 - reload) * (1.0 - lean)
 	var arm_xf := root * Transform2D(rt, Vector2(1.0, ext), 0.0, SHOULDER_R)
@@ -1040,6 +1068,19 @@ func _draw_elf_rig() -> void:
 	draw_set_transform_matrix(hxf)
 	draw_texture(head, -Vector2(201, 210), _fade(Color.WHITE))
 	draw_set_transform(Vector2.ZERO)
+	if toss_t >= 0.0:
+		var k := _view.get_scale().x
+		var ball := _hand + Vector2(0, 4.0 * k)
+		var spin := 0.0
+		if ph < 0.7:
+			var u := ph / 0.7
+			ball.y -= 170.0 * k * toss_k * 4.0 * u * (1.0 - u)
+			spin = sin(u * PI) * 0.5 * toss_k
+		_xf = Transform2D(0.0, Vector2(k, k), 0.0, ball * (1.0 - k))
+		draw_set_transform_matrix(_xf)
+		_draw_ornament(ball, PI * 0.5 + spin, next_color(0), fire_next)
+		_xf = Transform2D.IDENTITY
+		draw_set_transform(Vector2.ZERO)
 
 
 func sack_pos() -> Vector2:
@@ -1066,9 +1107,9 @@ func _draw_sack() -> void:
 	var size := 150.0
 	var sq := 0.06 * sin(sack_bump * PI)
 	var breath := 0.012 * sin(t * 2.3)
-	draw_set_transform(base + Vector2(0, size * 0.42), 0.0, Vector2(1.0, 0.3))
+	draw_set_transform_matrix(_view * Transform2D(0.0, Vector2(1.0, 0.3), 0.0, base + Vector2(0, size * 0.42)))
 	draw_circle(Vector2.ZERO, size * 0.42, _fade(Color(0, 0, 0, 0.2)))
-	draw_set_transform(base + Vector2(0, size * 0.45), 0.0, Vector2(1.0 + sq, 1.0 - sq + breath))
+	draw_set_transform_matrix(_view * Transform2D(0.0, Vector2(1.0 + sq, 1.0 - sq + breath), 0.0, base + Vector2(0, size * 0.45)))
 	draw_texture_rect(tex, Rect2(-size * 0.5, -size, size, size), false, _fade(Color.WHITE))
 	draw_set_transform(Vector2.ZERO)
 
