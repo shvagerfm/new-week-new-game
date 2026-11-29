@@ -11,7 +11,7 @@ signal changed  # HUD needs a refresh
 signal popup(text: String, color: Color)
 signal sound(name: String)
 
-enum { READY, PLAYING, TRANSITION, FAILED, WON }
+enum { READY, PLAYING, TRANSITION, FAILED, WON, INTRO }
 
 const SPEED := 3000.0  # ornament flight, px/s
 const STICK := 64.0  # pin length from the rim to the ball
@@ -19,6 +19,7 @@ const BALL := 22.0
 const COOLDOWN := 0.14
 const HIT_ARC := deg_to_rad(13.0)  # candies and stars count within this
 const TRANS := 1.35  # seconds from one tier to the next
+const INTRO_LEN := 3.9  # the level-start intro: front view, camera tilt, top view
 const ORNAMENT_COLORS := [Color("e8333a"), Color("f6c343"), Color("3d8bfd"), Color("d9dde8"),
 	Color("a355e0"), Color("ff7ac8")]
 const THEMES := {
@@ -90,6 +91,7 @@ var _alpha := 1.0  # fade for whatever tier is being drawn
 var rise := 0.0  # extra snow drift while rising
 var motes: Array = []  # {from, to, delay, k}
 var preview_target := Vector2(74, 270)  # where finished tiers land on the corner tree
+var intro_t := 0.0
 
 
 func _ready() -> void:
@@ -99,7 +101,7 @@ func _ready() -> void:
 		snow.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.4, 1.0)))
 
 
-func start(index: int) -> void:
+func start(index: int, with_intro := false) -> void:
 	level = Levels.get_level(index)
 	tier_index = 0
 	done_tiers = []
@@ -126,6 +128,9 @@ func start(index: int) -> void:
 	glow = 0.0
 	_begin_tier()
 	state = PLAYING
+	if with_intro and Intro.available():
+		state = INTRO
+		intro_t = 0.0
 
 
 func _begin_tier() -> void:
@@ -212,6 +217,10 @@ static func _ang_diff(a: float, b: float) -> float:
 # ------------------------------------------------------------------ input
 
 func throw() -> void:
+	if state == INTRO:
+		# a tap skips ahead to the end of the camera move
+		intro_t = maxf(intro_t, INTRO_LEN - 0.45)
+		return
 	if state != PLAYING or cooldown > 0.0 or left - flying.size() <= 0:
 		return
 	cooldown = COOLDOWN
@@ -293,6 +302,15 @@ func _process(delta: float) -> void:
 	t += dt
 	_update_fx(dt)
 	if state == READY:
+		queue_redraw()
+		return
+	if state == INTRO:
+		intro_t += delta
+		_layout(t)
+		rot += deg_to_rad(rotor.step(dt)) * dt * smoothstep(3.0, INTRO_LEN, intro_t)
+		if intro_t >= INTRO_LEN:
+			state = PLAYING
+			changed.emit()
 		queue_redraw()
 		return
 	var spd := rotor.step(dt) if state != FAILED else rotor.speed * 0.3
@@ -654,6 +672,9 @@ var _xf := Transform2D.IDENTITY
 func _draw() -> void:
 	var vp := get_viewport_rect().size
 	var theme: Dictionary = THEMES.get(level.get("theme", "forest"), THEMES.forest)
+	if state == INTRO:
+		Intro.draw(self, vp, theme)
+		return
 	_draw_background(vp, theme)
 	if state == READY:
 		return
@@ -788,7 +809,9 @@ func _draw_motes() -> void:
 
 
 func _draw_background(vp: Vector2, theme: Dictionary) -> void:
-	var bg := Art.tex("bg_" + level.get("theme", "forest"))
+	var bg := Art.tex("intro/bg_top_" + level.get("theme", "forest"))
+	if bg == null:
+		bg = Art.tex("bg_" + level.get("theme", "forest"))
 	if bg:
 		var sc := maxf(vp.x / bg.get_width(), vp.y / bg.get_height())
 		var sz := Vector2(bg.get_width(), bg.get_height()) * sc
@@ -991,7 +1014,7 @@ func _draw_elf_rig() -> void:
 	# shadow on the snow
 	var sh := 1.0 - hop / 70.0
 	draw_set_transform(feet + Vector2(0, -14), 0.0, Vector2(1.0, 0.32))
-	draw_circle(Vector2.ZERO, 66.0 * sh, Color(0, 0, 0, 0.22 * sh))
+	draw_circle(Vector2.ZERO, 66.0 * sh, _fade(Color(0, 0, 0, 0.22 * sh)))
 	# body frame: feet at the origin, leaning towards the tree on a throw
 	var lean := throw_anim
 	var root := Transform2D(-0.05 * lean, Vector2(S * (1.0 + 0.01 * b), S * (1.0 + 0.02 * b - 0.04 * sad)), 0.0,
@@ -999,9 +1022,9 @@ func _draw_elf_rig() -> void:
 	# the free arm swings back as the other one throws; up in the air on a win
 	var rf := lerpf(0.15 + 0.05 * b + 0.3 * lean, PI - 0.5 + 0.15 * sin(t * 10.0), w) + 0.1 * sad
 	draw_set_transform_matrix(root * Transform2D(rf, SHOULDER_L))
-	draw_texture(arm_f, -Vector2(50, 18))
+	draw_texture(arm_f, -Vector2(50, 18), _fade(Color.WHITE))
 	draw_set_transform_matrix(root)
-	draw_texture(body, -Vector2(136, 410))
+	draw_texture(body, -Vector2(136, 410), _fade(Color.WHITE))
 	# the throwing arm: snaps straight at the tree, then settles back
 	var rt := lerpf(rest_rot - 0.33 * lean + 0.03 * b, -0.45 + 0.15 * sin(t * 10.0 + 1.0), w)
 	rt = lerpf(rt, PI - 0.25, sad)
@@ -1009,13 +1032,13 @@ func _draw_elf_rig() -> void:
 	var ext := 1.0 + 0.14 * lean - 0.1 * (1.0 - reload) * (1.0 - lean)
 	var arm_xf := root * Transform2D(rt, Vector2(1.0, ext), 0.0, SHOULDER_R)
 	draw_set_transform_matrix(arm_xf)
-	draw_texture(arm_t, -Vector2(72, 335))
+	draw_texture(arm_t, -Vector2(72, 335), _fade(Color.WHITE))
 	_hand = arm_xf * HAND
 	# the head bobs, nods forward on a throw and hangs on a fail
 	var hxf := root * Transform2D(0.03 * sin(t * 1.7) - 0.04 * lean, Vector2.ONE * (1.0 - 0.06 * sad), 0.0,
 		NECK + Vector2(0, -150 - 4.0 * b - 12.0 * lean - 20.0 * sad))
 	draw_set_transform_matrix(hxf)
-	draw_texture(head, -Vector2(201, 210))
+	draw_texture(head, -Vector2(201, 210), _fade(Color.WHITE))
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -1044,9 +1067,9 @@ func _draw_sack() -> void:
 	var sq := 0.06 * sin(sack_bump * PI)
 	var breath := 0.012 * sin(t * 2.3)
 	draw_set_transform(base + Vector2(0, size * 0.42), 0.0, Vector2(1.0, 0.3))
-	draw_circle(Vector2.ZERO, size * 0.42, Color(0, 0, 0, 0.2))
+	draw_circle(Vector2.ZERO, size * 0.42, _fade(Color(0, 0, 0, 0.2)))
 	draw_set_transform(base + Vector2(0, size * 0.45), 0.0, Vector2(1.0 + sq, 1.0 - sq + breath))
-	draw_texture_rect(tex, Rect2(-size * 0.5, -size, size, size), false)
+	draw_texture_rect(tex, Rect2(-size * 0.5, -size, size, size), false, _fade(Color.WHITE))
 	draw_set_transform(Vector2.ZERO)
 
 

@@ -37,6 +37,7 @@ func _run() -> void:
 	# a fail: throw without looking until something clashes
 	for attempt in 8:
 		main._start_level(7)
+		main.game.intro_t = Game.INTRO_LEN  # skip the intro
 		await _wait(0.3)
 		main.game.use_booster("aim")
 		for k in 60:
@@ -60,6 +61,7 @@ func _run() -> void:
 	await _shot("11-continued")
 	# a win
 	main._start_level(6)
+	main.game.intro_t = Game.INTRO_LEN  # skip the intro
 	while main.game.state != Game.WON:
 		_bot()
 		await process_frame
@@ -70,6 +72,7 @@ func _run() -> void:
 
 func _play_shot(level: int, secs: float, name: String) -> void:
 	main._start_level(level)
+	main.game.intro_t = Game.INTRO_LEN  # skip the intro
 	var t := 0.0
 	while t < secs:
 		_bot()
