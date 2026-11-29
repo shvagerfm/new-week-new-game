@@ -11,15 +11,19 @@ extends RefCounted
 const FRONT_END := 1.5
 const TILT_END := 3.1
 
-# pieces of the front elf, in elf_front_body.png pixels
+# pieces of the front elf. The body, head and blink are 1024x1024 pictures on
+# the same canvas; the two arm pieces are 512x512 and drawn ARM_SCALE larger.
 const BODY_FEET := Vector2(512, 987)
 const SHOULDER := Vector2(402, 548)  # where the waving arm joins the body
-const ARM_PIVOT := Vector2(256, 440)  # shoulder end of elf_front_arm.png
-const BLINK_AT := Vector2(256, 76)  # elf_front_blink.png sits here on the body
+const NECK := Vector2(485, 505)  # the head turns about this point
+const ARM_SCALE := 1.65
+const UPPER_SHOULDER := Vector2(255, 214)  # elf_front_upper_arm.png, hanging down
+const UPPER_ELBOW := Vector2(255, 300)
+const FORE_ELBOW := Vector2(250, 330)  # elf_front_forearm.png, pointing up
 
 
 static func available() -> bool:
-	return Art.tex("intro/front_sky") != null and Art.tex("intro/elf_front_body") != null \
+	return Art.tex("intro/front_sky") != null and Art.tex("intro/elf_front_body_nohead") != null \
 		and Art.tex("intro/tree_top_empty") != null
 
 
@@ -111,12 +115,15 @@ static func draw(g: Game, vp: Vector2, theme: Dictionary) -> void:
 		g.draw_circle(p, 2.0 + 2.0 * s.z, Color(1, 1, 1, 0.55 * s.z))
 
 
-## The front elf: body, a waving arm on a shoulder pivot, breathing, a slow
-## weight shift from foot to foot and a blink. No hopping: he stands still.
+## The front elf: a headless body, a head that tilts and nods, and an arm in two
+## pieces that waves from the elbow. He breathes and shifts his weight slowly
+## from foot to foot. No hopping: he stands still.
 static func _draw_front_elf(g: Game, it: float, c: float, a: float) -> void:
-	var body := Art.tex("intro/elf_front_body")
-	var arm := Art.tex("intro/elf_front_arm")
-	if body == null or a <= 0.0:
+	var body := Art.tex("intro/elf_front_body_nohead")
+	var head := Art.tex("intro/elf_front_head")
+	var upper := Art.tex("intro/elf_front_upper_arm")
+	var fore := Art.tex("intro/elf_front_forearm")
+	if body == null or head == null or a <= 0.0:
 		return
 	var s := 0.6 * (1.0 + 0.25 * c)  # the camera rises past him: he grows and drops away
 	var feet := Vector2(215, 1170.0 + c * 200.0)
@@ -128,19 +135,36 @@ static func _draw_front_elf(g: Game, it: float, c: float, a: float) -> void:
 	var sway := 0.018 * sin(it * 1.3)  # leaning a little from one foot to the other
 	var root := Transform2D(sway, Vector2(s * (1.0 - 0.004 * breath), s * (1.0 + 0.01 * breath)), 0.0, feet) \
 		* Transform2D(0.0, -BODY_FEET)
-	if arm:
-		# the arm goes behind the body so its shoulder end hides under the sleeve
-		# the hand comes up, then waves side to side in an easy rhythm and
-		# settles a little lower as the camera starts to move
-		var up := smoothstep(0.0, 0.35, it)
-		var wave := lerpf(-1.1, -0.32, up) + 0.24 * sin(it * 6.0) * up * (1.0 - 0.6 * c)
-		g.draw_set_transform_matrix(root * Transform2D(wave, SHOULDER) * Transform2D(0.0, -ARM_PIVOT))
-		g.draw_texture(arm, Vector2.ZERO, col)
+
+	# the arm, behind the body so the shoulder hides under the sleeve. The hand
+	# comes up, then the forearm waves from the elbow while the upper arm only
+	# gives a little; the wave calms down as the camera starts to move.
+	if upper and fore:
+		var up := smoothstep(0.0, 0.4, it)
+		var calm := 1.0 - 0.6 * c
+		var w := sin(it * 6.0) * up * calm
+		var ua := lerpf(0.35, 1.7, up) + 0.06 * w  # 0 hangs down, PI/2 points out to the side
+		var fa := lerpf(2.9, 0.0, up) + 0.38 * w  # 0 points straight up
+		var shoulder := root * Transform2D(ua, Vector2(ARM_SCALE, ARM_SCALE), 0.0, SHOULDER)
+		var elbow := shoulder * Transform2D(0.0, UPPER_ELBOW - UPPER_SHOULDER)
+		g.draw_set_transform_matrix(elbow * Transform2D(fa - ua, -FORE_ELBOW.rotated(fa - ua)))
+		g.draw_texture(fore, Vector2.ZERO, col)
+		g.draw_set_transform_matrix(shoulder * Transform2D(0.0, -UPPER_SHOULDER))
+		g.draw_texture(upper, Vector2.ZERO, col)
 	g.draw_set_transform_matrix(root)
 	g.draw_texture(body, Vector2.ZERO, col)
+
+	# the head leans towards the waving hand, nods once as he says hello, and
+	# follows the breathing a touch behind the body
+	var nod := sin(clampf((it - 0.45) / 0.5, 0.0, 1.0) * PI) * 0.07
+	var tilt := -0.07 * smoothstep(0.1, 0.5, it) * (1.0 - c) + 0.025 * sin(it * 1.3 + 0.8) + nod
+	var head_xf := root * Transform2D(tilt, NECK + Vector2(0, -2.0 * breath)) * Transform2D(0.0, -NECK)
+	g.draw_set_transform_matrix(head_xf)
 	var blink := Art.tex("intro/elf_front_blink")
 	if blink and fposmod(it, 2.2) > 2.05:
-		g.draw_texture(blink, BLINK_AT, col)
+		g.draw_texture(blink, Vector2.ZERO, col)
+	else:
+		g.draw_texture(head, Vector2.ZERO, col)
 	g.draw_set_transform(Vector2.ZERO)
 
 
