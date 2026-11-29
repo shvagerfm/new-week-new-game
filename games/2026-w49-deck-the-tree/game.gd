@@ -18,6 +18,7 @@ const STICK := 64.0  # pin length from the rim to the ball
 const BALL := 22.0
 const COOLDOWN := 0.14
 const HIT_ARC := deg_to_rad(13.0)  # candies and stars count within this
+const TRANS := 1.35  # seconds from one tier to the next
 const ORNAMENT_COLORS := [Color("e8333a"), Color("f6c343"), Color("3d8bfd"), Color("d9dde8"),
 	Color("a355e0"), Color("ff7ac8")]
 const THEMES := {
@@ -79,6 +80,16 @@ var _hand := Vector2.INF  # where the rigged elf's hand is, for the next ornamen
 var preview_3d := false  # main.gd shows a 3D tree at the top left instead
 var sack_hops: Array = []  # {k: 0..1, color}: ornaments hopping from the sack to the hand
 var sack_bump := 0.0
+var queue: Array = []  # colours of the next ornaments to throw, front first
+# Between tiers the camera seems to rise up the tree: the finished tier swells
+# and fades below, the next one comes up from the middle, golden motes fly from
+# the old tier to the 3D tree in the corner.
+var _old := {}  # the finished tier: stuck, rot, spd, center, radius, candies, stars, ice, tier
+var _final := false  # the transition after the last tier (no next tier)
+var _alpha := 1.0  # fade for whatever tier is being drawn
+var rise := 0.0  # extra snow drift while rising
+var motes: Array = []  # {from, to, delay, k}
+var preview_target := Vector2(74, 270)  # where finished tiers land on the corner tree
 
 
 func _ready() -> void:
@@ -94,6 +105,11 @@ func start(index: int) -> void:
 	done_tiers = []
 	elapsed = 0.0
 	used_boosters = {}
+	queue.clear()
+	motes.clear()
+	_old = {}
+	_final = false
+	rise = 0.0
 	continued = false
 	candies_total = 0
 	_candies_hit = 0
@@ -147,6 +163,13 @@ func _rand_color() -> Color:
 	return ORNAMENT_COLORS[randi() % ORNAMENT_COLORS.size()]
 
 
+## The colour of the i-th ornament still to throw (0 = the one in the elf's hand).
+func next_color(i: int) -> Color:
+	while queue.size() <= i:
+		queue.append(_rand_color())
+	return queue[i]
+
+
 # ------------------------------------------------------------------ geometry
 
 func _layout(at_t: float) -> void:
@@ -193,11 +216,12 @@ func throw() -> void:
 		return
 	cooldown = COOLDOWN
 	throw_anim = 1.0
-	flying.append({"pos": spawn_pos(), "color": _rand_color(), "fire": fire_next})
+	flying.append({"pos": spawn_pos(), "color": next_color(0), "fire": fire_next})
+	queue.pop_front()
 	fire_next = false
 	sound.emit("throw")
 	if remaining_total() > 1:
-		sack_hops.append({"k": 0.0, "color": _rand_color()})
+		sack_hops.append({"k": 0.0, "color": next_color(0)})
 		sack_bump = 1.0
 	changed.emit()
 
@@ -296,12 +320,14 @@ func _process(delta: float) -> void:
 			_tier_complete()
 	elif state == TRANSITION:
 		transition_t += dt
-		if transition_t >= 0.85:
-			tier_index += 1
-			if tier_index >= level.tiers.size():
+		var p := clampf(transition_t / TRANS, 0.0, 1.0)
+		rise += dt * 1300.0 * sin(p * PI)
+		_old.rot += deg_to_rad(_old.spd) * dt
+		if transition_t >= TRANS:
+			_old = {}
+			if _final:
 				_win()
 			else:
-				_begin_tier()
 				state = PLAYING
 	elif state == FAILED or state == WON:
 		_end_timer -= delta
@@ -462,16 +488,31 @@ func _tier_complete() -> void:
 	for s in stuck:
 		colors.append(s.color)
 	done_tiers.append(colors)
+	_old = {"stuck": stuck.duplicate(true), "rot": rot, "spd": rotor.speed, "center": center,
+		"radius": radius, "candies": candies.duplicate(), "stars": stars.duplicate(),
+		"ice": ice.duplicate(true), "tier": tier}
 	state = TRANSITION
 	transition_t = 0.0
+	_final = tier_index == level.tiers.size() - 1
+	# golden motes carry the tier to the corner tree; it pops in there as they land
+	var n_t: int = level.tiers.size()
+	var to := preview_target + Vector2(0, 46.0 - 92.0 * float(tier_index) / maxf(n_t - 1, 1))
+	for k in 14:
+		var from := center + Vector2.from_angle(TAU * k / 14.0 + rot) * radius * randf_range(0.6, 1.0)
+		motes.append({"from": from, "to": to, "delay": 0.05 + 0.025 * k, "k": 0.0,
+			"bend": Vector2(randf_range(-160, 160), randf_range(-220, -60))})
 	glow = 1.0
 	bump_v += 1.8
 	rings.append({"pos": center, "r": radius, "life": 1.0, "color": Color("ffe680")})
 	sound.emit("tier")
 	tier_finished.emit(tier_index)
 	popup.emit(Loc.t("perfect"), Color("ffe680"))
-	if tier_index == level.tiers.size() - 1:
-		time_scale = 0.45
+	if _final:
+		time_scale = 0.6
+	else:
+		# the next tier is live (spinning, items in place) but can't be hit yet
+		tier_index += 1
+		_begin_tier()
 	for k in 3:
 		_burst(center + Vector2.from_angle(randf() * TAU) * radius, Color("fff2a8"), 10)
 	changed.emit()
@@ -516,20 +557,36 @@ func _update_fx(dt: float) -> void:
 			s.vel.y += 900.0 * dt
 		s.ang += s.spin * dt
 		s.life -= dt
-	# the tier springs back after hits
-	bump_v += (-260.0 * bump - 14.0 * bump_v) * dt
-	bump += bump_v * dt
-	kick_v += (-260.0 * kick - 14.0 * kick_v) * dt
-	kick += kick_v * dt
+	# the tier springs back after hits (in small steps: a stiff spring blows up
+	# when a slow frame makes dt large)
+	var n_sub := ceili(dt / 0.008)
+	var h := dt / maxf(n_sub, 1)
+	for _i in n_sub:
+		bump_v += (-260.0 * bump - 14.0 * bump_v) * h
+		bump += bump_v * h
+		kick_v += (-260.0 * kick - 14.0 * kick_v) * h
+		kick += kick_v * h
 	glow = maxf(glow - dt * 2.0, 0.0)
 	sack_bump = maxf(sack_bump - dt * 4.0, 0.0)
 	for hp in sack_hops:
 		hp.k += dt / 0.22
 	sack_hops = sack_hops.filter(func(hp): return hp.k < 1.0)
-	var happy: bool = state == WON or (state == TRANSITION and tier_index >= level.get("tiers", []).size() - 1)
+	var happy: bool = state == WON or (state == TRANSITION and _final)
 	elf_win = move_toward(elf_win, 1.0 if happy else 0.0, dt * 5.0)
 	elf_sad = move_toward(elf_sad, 1.0 if state == FAILED else 0.0, dt * 4.0)
 	hurt = maxf(hurt - dt * 1.5, 0.0)
+	for m in motes:
+		if m.delay > 0.0:
+			m.delay -= dt
+			continue
+		m.k += dt / 0.55
+		if m.k >= 1.0:
+			_burst(m.to, Color("fff2a8"), 3)
+	var landed := motes.filter(func(m): return m.k >= 1.0)
+	if not landed.is_empty() and landed.size() == motes.size():
+		# the last mote is in: a ring around the corner tree
+		rings.append({"pos": landed[0].to, "r": 24.0, "life": 0.8, "color": Color("ffe680")})
+	motes = motes.filter(func(m): return m.k < 1.0)
 	for r in rings:
 		r.life -= dt * 2.2
 	rings = rings.filter(func(r): return r.life > 0.0)
@@ -604,26 +661,16 @@ func _draw() -> void:
 		_draw_tree_preview(vp, theme)
 	var wob := 1.0 + bump
 	var tier_xf := Transform2D(0.0, Vector2(wob, wob), 0.0, center * (1.0 - wob) + kick)
-	if state == TRANSITION:
-		var k := ease(clampf(transition_t / 0.85, 0.0, 1.0), 2.0)
-		var target := Vector2(70, 250)
-		_xf = Transform2D(0.0, Vector2.ONE * (1.0 - k * 0.8), 0.0, center.lerp(target, k) - center * (1.0 - k * 0.8)) * tier_xf
-		draw_set_transform_matrix(_xf)
-		# golden rays behind the finished tier
-		var rays := Art.tex("ui/win_burst")
-		if rays:
-			var a := clampf(1.0 - transition_t / 0.85, 0.0, 1.0)
-			_push(center, t * 0.9, radius * 3.4 / rays.get_width())
-			draw_texture(rays, -rays.get_size() * 0.5, Color(1, 1, 1, a))
-			_pop()
-		_draw_tier(theme, center, radius)
+	if state == TRANSITION and not _old.is_empty():
+		_draw_rise(theme, tier_xf)
 	else:
 		_xf = tier_xf
 		draw_set_transform_matrix(_xf)
 		_draw_tier(theme, center, radius)
-	if glow > 0.0:
+	if glow > 0.0 and state != TRANSITION:
 		draw_circle(center, radius * 1.03, Color(1.0, 0.88, 0.45, 0.28 * glow))
 	_xf = Transform2D.IDENTITY
+	_alpha = 1.0
 	draw_set_transform(Vector2.ZERO)
 	if aim_t > 0.0 and state == PLAYING:
 		var ok := aim_safe()
@@ -643,6 +690,7 @@ func _draw() -> void:
 	for d in debris:
 		_draw_ornament(d.pos, d.ang, d.color, false)
 	_draw_elf()
+	_draw_motes()
 	for r in rings:
 		var rr: float = r.r + (1.0 - r.life) * 70.0
 		draw_arc(r.pos, rr, 0.0, TAU, 40, Color(r.color, r.life * 0.8), 2.0 + 5.0 * r.life)
@@ -665,6 +713,78 @@ func _draw() -> void:
 	if hurt > 0.0:
 		var vp2 := get_viewport_rect().size
 		draw_rect(Rect2(-position - Vector2(20, 20), vp2 + Vector2(40, 40)), Color(1.0, 0.15, 0.1, 0.22 * hurt))
+
+
+## Between tiers, as if the camera rose up the tree seen from above: the
+## finished tier swells past the camera and fades, the next (smaller, higher)
+## tier comes up out of the middle and grows to its size.
+func _draw_rise(theme: Dictionary, tier_xf: Transform2D) -> void:
+	var p := clampf(transition_t / TRANS, 0.0, 1.0)
+	var oc: Vector2 = _old.center
+	var orr: float = _old.radius
+	# the old tier: speeds away under the camera
+	var so := 1.0 + 1.7 * pow(p, 1.6)
+	_alpha = 1.0 - smoothstep(0.15, 0.8, p)
+	if _alpha > 0.0:
+		_xf = Transform2D(0.0, Vector2(so, so), 0.0, oc * (1.0 - so)) * tier_xf
+		draw_set_transform_matrix(_xf)
+		var rays := Art.tex("ui/win_burst")
+		if rays:
+			_push(oc, t * 0.9, orr * 3.4 / rays.get_width())
+			draw_texture(rays, -rays.get_size() * 0.5, Color(1, 1, 1, _alpha * (1.0 - p)))
+			_pop()
+		if glow > 0.0:
+			draw_circle(oc, orr * 1.03, _fade(Color(1.0, 0.88, 0.45, 0.28 * glow)))
+		_with_old(func(): _draw_tier(theme, oc, orr))
+	if _final:
+		return
+	# the next tier: rises from far below and settles at its size
+	var pn := smoothstep(0.18, 1.0, p)
+	var sn := lerpf(0.25, 1.0, 1.0 - pow(1.0 - pn, 3.0))
+	sn *= 1.0 + 0.06 * sin(pn * PI)  # a little overshoot as it arrives
+	_alpha = smoothstep(0.18, 0.6, p)
+	if _alpha > 0.0:
+		_xf = Transform2D(0.0, Vector2(sn, sn), 0.0, center * (1.0 - sn))
+		draw_set_transform_matrix(_xf)
+		_draw_tier(theme, center, radius)
+
+
+## Runs f with the finished tier's state in place of the live one.
+func _with_old(f: Callable) -> void:
+	var keep := [stuck, rot, candies, stars, ice, tier]
+	stuck = _old.stuck
+	rot = _old.rot
+	candies = _old.candies
+	stars = _old.stars
+	ice = _old.ice
+	tier = _old.tier
+	f.call()
+	stuck = keep[0]
+	rot = keep[1]
+	candies = keep[2]
+	stars = keep[3]
+	ice = keep[4]
+	tier = keep[5]
+
+
+func _draw_motes() -> void:
+	var tex := Art.tex("tree_light")
+	for m in motes:
+		if m.delay > 0.0:
+			continue
+		var k: float = ease(m.k, 1.6)
+		var a: Vector2 = m.from
+		var b: Vector2 = m.to
+		var ctrl: Vector2 = a.lerp(b, 0.5) + m.bend
+		for j in 4:
+			var kk := maxf(k - j * 0.05, 0.0)
+			var pos := a.lerp(ctrl, kk).lerp(ctrl.lerp(b, kk), kk)
+			var sz := (14.0 - j * 3.0) * (1.0 - 0.4 * k)
+			if tex:
+				draw_texture_rect(tex, Rect2(pos - Vector2(sz, sz), Vector2(sz, sz) * 2.0), false,
+					Color(1, 1, 1, 1.0 - j * 0.22))
+			else:
+				draw_circle(pos, sz * 0.5, Color(1.0, 0.9, 0.5, 1.0 - j * 0.22))
 
 
 func _draw_background(vp: Vector2, theme: Dictionary) -> void:
@@ -691,7 +811,12 @@ func _draw_background(vp: Vector2, theme: Dictionary) -> void:
 		draw_rect(Rect2(-20, vp.y - 300, vp.x + 40, 10), Color("b7c7dc"))
 	for s in snow:
 		var p := Vector2(fposmod(s.x * vp.x + sin(t * 0.6 + s.y * 9.0) * 20.0, vp.x),
-			fposmod(s.y * vp.y + t * 40.0 * s.z, vp.y))
+			fposmod(s.y * vp.y + (t * 40.0 + rise) * s.z, vp.y))
+		var streak := 0.0
+		if state == TRANSITION:
+			streak = sin(clampf(transition_t / TRANS, 0.0, 1.0) * PI) * 26.0 * s.z
+		if streak > 1.0:
+			draw_line(p - Vector2(0, streak), p, Color(1, 1, 1, 0.4 * s.z), (2.0 + 2.0 * s.z) * 1.6)
 		draw_circle(p, 2.0 + 2.0 * s.z, Color(1, 1, 1, 0.55 * s.z))
 
 
@@ -704,7 +829,7 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 		_draw_ornament(c + d * (r + STICK), d.angle(), s.color, false, c + d * (r - 8.0))
 	if tex:
 		_push(c, rot, 2.0 * r / tex.get_width())
-		draw_texture(tex, -Vector2(tex.get_width(), tex.get_height()) * 0.5)
+		draw_texture(tex, -Vector2(tex.get_width(), tex.get_height()) * 0.5, _fade(Color.WHITE))
 		_pop()
 	elif boss_top:
 		_draw_star_body(c, r)
@@ -715,8 +840,8 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 		for i in n * 2:
 			var a := rot + TAU * i / (n * 2)
 			pts.append(c + Vector2.from_angle(a) * (r * (1.0 if i % 2 == 0 else 0.9)))
-		draw_colored_polygon(pts, cols[0])
-		draw_circle(c, r * 0.86, cols[1])
+		draw_colored_polygon(pts, _fade(cols[0]))
+		draw_circle(c, r * 0.86, _fade(cols[1]))
 		for k in 3:
 			var rr := r * (0.78 - 0.2 * k)
 			for i in 18:
@@ -724,15 +849,15 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 				var tip := c + Vector2.from_angle(a) * rr
 				var b1 := c + Vector2.from_angle(a - 0.12) * (rr - 26.0)
 				var b2 := c + Vector2.from_angle(a + 0.12) * (rr - 26.0)
-				draw_colored_polygon(PackedVector2Array([tip, b1, b2]), cols[2] if k % 2 == 0 else cols[0])
-		draw_circle(c, r * 0.16, Color("6b4428"))
-		draw_circle(c, r * 0.1, Color("8a5a36"))
+				draw_colored_polygon(PackedVector2Array([tip, b1, b2]), _fade(cols[2] if k % 2 == 0 else cols[0]))
+		draw_circle(c, r * 0.16, _fade(Color("6b4428")))
+		draw_circle(c, r * 0.1, _fade(Color("8a5a36")))
 		# a garland in the theme's trim colour
 		for i in 24:
 			var a := rot + TAU * i / 24.0
-			draw_circle(c + Vector2.from_angle(a) * r * 0.62, 4.5, theme.trim)
+			draw_circle(c + Vector2.from_angle(a) * r * 0.62, 4.5, _fade(theme.trim))
 	if flash > 0.0:
-		draw_circle(c, r, Color(1, 1, 1, 0.12 * minf(flash, 1.0)))
+		draw_circle(c, r, _fade(Color(1, 1, 1, 0.12 * minf(flash, 1.0))))
 	for p in ice:
 		var pts := PackedVector2Array()
 		var steps := 10
@@ -742,8 +867,8 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 		for i in range(steps, -1, -1):
 			var a: float = rot + p[0] - p[1] + 2.0 * p[1] * i / steps
 			pts.append(c + Vector2.from_angle(a) * (r - 22.0))
-		draw_colored_polygon(pts, Color(0.75, 0.93, 1.0, 0.92))
-		draw_polyline(pts, Color(1, 1, 1, 0.9), 2.0)
+		draw_colored_polygon(pts, _fade(Color(0.75, 0.93, 1.0, 0.92)))
+		draw_polyline(pts, _fade(Color(1, 1, 1, 0.9)), 2.0)
 	for a in candies:
 		_draw_candy(c + _dir(a) * (r + 6.0), a + rot)
 	for a in stars:
@@ -751,8 +876,8 @@ func _draw_tier(theme: Dictionary, c: Vector2, r: float) -> void:
 
 
 func _draw_star_body(c: Vector2, r: float) -> void:
-	draw_circle(c, r, Color("b8860b"))
-	draw_circle(c, r * 0.93, Color("f2c230"))
+	draw_circle(c, r, _fade(Color("b8860b")))
+	draw_circle(c, r * 0.93, _fade(Color("f2c230")))
 	_draw_star(c, r * 0.8, Color("ffe680"), rot - PI * 0.5)
 	_draw_star(c, r * 0.5, Color("fff4c2"), rot - PI * 0.5)
 	# a face, so the boss has a personality
@@ -774,8 +899,8 @@ func _draw_star(at: Vector2, size: float, color: Color, ang: float) -> void:
 	for i in 10:
 		var rr := size if i % 2 == 0 else size * 0.45
 		pts.append(at + Vector2.from_angle(ang + TAU * i / 10.0) * rr)
-	draw_colored_polygon(pts, color)
-	draw_polyline(pts + PackedVector2Array([pts[0]]), color.darkened(0.35), 2.0)
+	draw_colored_polygon(pts, _fade(color))
+	draw_polyline(pts + PackedVector2Array([pts[0]]), _fade(color.darkened(0.35)), 2.0)
 
 
 ## Sprite transforms on top of the tier's own (it shrinks into the preview between tiers).
@@ -787,13 +912,18 @@ func _pop() -> void:
 	draw_set_transform_matrix(_xf)
 
 
+## Tiers fade in and out between tiers: every colour drawn for one goes through this.
+func _fade(c: Color) -> Color:
+	return Color(c.r, c.g, c.b, c.a * _alpha)
+
+
 func _draw_goal_star(at: Vector2, ang: float) -> void:
 	var tex := Art.tex("ui/goal_star")
 	if tex == null:
 		_draw_star(at, 17.0, Color("ffd84a"), ang)
 		return
 	_push(at, ang + PI * 0.5)
-	draw_texture_rect(tex, Rect2(-22, -22, 44, 44), false)
+	draw_texture_rect(tex, Rect2(-22, -22, 44, 44), false, _fade(Color.WHITE))
 	_pop()
 
 
@@ -801,7 +931,7 @@ func _draw_candy(at: Vector2, ang: float) -> void:
 	var tex := Art.tex("ui/candy")
 	if tex:
 		_push(at, ang + PI * 0.5)
-		draw_texture_rect(tex, Rect2(-24, -24, 48, 48), false)
+		draw_texture_rect(tex, Rect2(-24, -24, 48, 48), false, _fade(Color.WHITE))
 		_pop()
 		return
 	var d := Vector2.from_angle(ang + PI * 0.5)
@@ -816,16 +946,20 @@ func _draw_ornament(ball: Vector2, ang: float, color: Color, fire: bool, pin_fro
 	var d := Vector2.from_angle(ang)
 	var pin_start := pin_from if pin_from != Vector2.INF else ball - d * STICK
 	var tex := Art.tex("ornament")
-	draw_line(pin_start, ball - d * BALL, Color("d8c27a"), 4.0)
-	draw_line(ball - d * BALL, ball - d * (BALL - 2.0), Color("8f7a3a"), 8.0)
+	draw_line(pin_start, ball - d * BALL, _fade(Color("d8c27a")), 4.0)
+	draw_line(ball - d * BALL, ball - d * (BALL - 2.0), _fade(Color("8f7a3a")), 8.0)
 	if tex:
 		_push(ball, ang - PI * 0.5, 2.4 * BALL / tex.get_width())
-		draw_texture(tex, -Vector2(tex.get_width(), tex.get_height()) * 0.5, color)
+		draw_texture(tex, -Vector2(tex.get_width(), tex.get_height()) * 0.5, _fade(color))
+		# an untinted gold cap on top, if the art comes in two parts
+		var cap := Art.tex("ornament_cap")
+		if cap:
+			draw_texture(cap, -Vector2(cap.get_width(), cap.get_height()) * 0.5, _fade(Color.WHITE))
 		_pop()
 	else:
-		draw_circle(ball, BALL, color.darkened(0.25))
-		draw_circle(ball, BALL - 2.5, color)
-		draw_circle(ball - Vector2(4, 4), 4.0, Color(1, 1, 1, 0.65))
+		draw_circle(ball, BALL, _fade(color.darkened(0.25)))
+		draw_circle(ball, BALL - 2.5, _fade(color))
+		draw_circle(ball - Vector2(4, 4), 4.0, _fade(Color(1, 1, 1, 0.65)))
 	if fire:
 		for i in 5:
 			var off := Vector2(randf_range(-6, 6), randf_range(0, 24))
@@ -949,8 +1083,7 @@ func _draw_elf() -> void:
 		var sy := 1.0 + breath + 0.09 * throw_anim
 		var tilt := -0.07 * throw_anim
 		var hop := 0.0
-		var last: bool = tier_index >= level.tiers.size() - 1
-		if state == WON or (state == TRANSITION and last):
+		if state == WON or (state == TRANSITION and _final):
 			hop = absf(sin(t * 8.0)) * 26.0
 			sy += 0.04 * absf(cos(t * 8.0))
 		elif state == FAILED:
@@ -994,7 +1127,7 @@ func _draw_elf() -> void:
 			hold = _hand + Vector2(0, 4)
 		_xf = Transform2D(0.0, Vector2(s, s), 0.0, hold * (1.0 - s))
 		draw_set_transform_matrix(_xf)
-		_draw_ornament(hold, PI * 0.5, Color("f6c343"), fire_next)
+		_draw_ornament(hold, PI * 0.5, next_color(0), fire_next)
 		_xf = Transform2D.IDENTITY
 		draw_set_transform(Vector2.ZERO)
 	if shield:
