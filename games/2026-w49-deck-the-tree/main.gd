@@ -55,8 +55,8 @@ func _ready() -> void:
 	game.changed.connect(_refresh_hud)
 	game.popup.connect(_popup)
 	game.tier_finished.connect(func(_i):
-		# the tier flies into the corner first, then appears on the 3D tree
-		get_tree().create_timer(0.8).timeout.connect(_update_preview))
+		# golden motes fly from the tier into the corner first, then it appears on the 3D tree
+		get_tree().create_timer(0.7).timeout.connect(_update_preview))
 	game.sound.connect(func(n): sfx.play(n))
 	ui = CanvasLayer.new()
 	add_child(ui)
@@ -716,7 +716,7 @@ func _show_win(s: int, time: float, prev_best: float) -> void:
 	if current + 1 < Levels.COUNT:
 		var nxt := _button(Loc.t("next"), 42, "", "icon_next")
 		nxt.custom_minimum_size.y = 108
-		nxt.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_icon_right(nxt)
 		nxt.pressed.connect(_start_level.bind(current + 1))
 		box.add_child(nxt)
 	var conf := Confetti.new()
@@ -794,7 +794,7 @@ func _toggle_pause() -> void:
 	snd.pressed.connect(func():
 		_set_muted(not save.muted)
 		snd.text = Loc.t("sound_off") if save.muted else Loc.t("sound_on")
-		snd.icon = _ui("icon_sound_off" if save.muted else "icon_sound_on"))
+		_set_icon(snd, "icon_sound_off" if save.muted else "icon_sound_on"))
 	box.add_child(snd)
 	var menu := _button(Loc.t("menu"), 32, "Green", "icon_home")
 	menu.pressed.connect(func():
@@ -831,24 +831,49 @@ func _panel(title := "") -> Control:
 	dim.material = mat
 	dim.create_tween().tween_method(func(v: float): mat.set_shader_parameter("amount", v), 0.0, 1.0, 0.25)
 	panel_layer.add_child(dim)
+	# The panel is built from separate pieces so nothing distorts at any height:
+	# a plain 9-slice frame (the theme's PanelContainer skin), and on top of it
+	# the snow cap and the holly corner, each kept at its own aspect ratio.
+	var holder := Control.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.add_child(holder)
 	var pc := PanelContainer.new()
-	pc.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	pc.custom_minimum_size = Vector2(620, 0)
-	pc.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	pc.grow_vertical = Control.GROW_DIRECTION_BOTH
-	dim.add_child(pc)
+	holder.add_child(pc)
+	var snow := _tex_rect("panel_snow")
+	var holly := _tex_rect("panel_holly")
+	for d in [holly, snow]:
+		if d.texture:
+			d.stretch_mode = TextureRect.STRETCH_SCALE
+			holder.add_child(d)
+	var place := func():
+		holder.size = pc.size
+		holder.position = (dim.size - pc.size) * 0.5
+		holder.pivot_offset = pc.size * 0.5
+		# sizes follow the panel's width, so any resolution of the pieces fits
+		var w := pc.size.x
+		if snow.texture:
+			var ts := snow.texture.get_size()
+			snow.size = Vector2(w * 0.914, w * 0.914 * ts.y / ts.x)
+			# the cap sits on the frame's top edge, icicles hanging over it
+			snow.position = Vector2(w * 0.059, 2.0 - snow.size.y * 0.57)
+		if holly.texture:
+			var th := holly.texture.get_size()
+			holly.size = Vector2(w * 0.257, w * 0.257 * th.y / th.x)
+			holly.position = Vector2(-w * 0.011, 2.0 - holly.size.y * 0.0625)
+	pc.resized.connect(place)
+	dim.resized.connect(place)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 16)
 	pc.add_child(box)
 	if title != "":
 		box.add_child(_ribbon(title, 38, 128))
 	dim.set_meta("box", box)
-	pc.scale = Vector2.ONE * 0.9
-	pc.modulate.a = 0.0
+	holder.scale = Vector2.ONE * 0.9
+	holder.modulate.a = 0.0
 	var tw := dim.create_tween()
-	tw.tween_property(pc, "modulate:a", 1.0, 0.18)
-	tw.parallel().tween_property(pc, "scale", Vector2.ONE, 0.18)
-	pc.resized.connect(func(): pc.pivot_offset = pc.size * 0.5)
+	tw.tween_property(holder, "modulate:a", 1.0, 0.18)
+	tw.parallel().tween_property(holder, "scale", Vector2.ONE, 0.18)
 	return dim
 
 
@@ -898,6 +923,13 @@ func _ribbon(text: String, size: int, height: float) -> Control:
 	l.add_theme_color_override("font_outline_color", Color("6e0f16"))
 	l.add_theme_constant_override("outline_size", 9)
 	c.add_child(l)
+	# long titles shrink to stay on the band, clear of the holly at both ends
+	c.resized.connect(func():
+		var fs := size
+		var font := l.get_theme_font("font")
+		while fs > 22 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > c.size.x * 0.6:
+			fs -= 2
+		l.add_theme_font_size_override("font_size", fs))
 	return c
 
 
@@ -969,11 +1001,43 @@ func _button(text: String, size: int, variant := "", icon := "") -> Button:
 	b.custom_minimum_size = Vector2(0, 88)
 	b.focus_mode = Control.FOCUS_NONE
 	if icon != "" and _ui(icon):
-		b.icon = _ui(icon)
-		b.add_theme_constant_override("icon_max_width", int(size * 1.15))
+		# The icon is a child at the edge, not Button.icon: Godot centres the text
+		# in the space left beside an icon, which pushed labels off the middle.
+		var side := int(size * 1.15)
+		var ic := _tex_rect(icon)
+		ic.name = "Icon"
+		ic.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+		# the pill's lip at the bottom puts its visual middle a little higher
+		ic.offset_top = -side * 0.5 - 3
+		ic.offset_bottom = side * 0.5 - 3
+		ic.offset_left = 30
+		ic.offset_right = 30 + side
+		if variant == "Gold":
+			ic.self_modulate = Color("5a2a00")
+		b.add_child(ic)
+		b.button_down.connect(func(): ic.position.y += 3)
+		b.button_up.connect(func(): ic.position.y -= 3)
 	b.pressed.connect(func(): sfx.play("click"))
 	_juice(b)
 	return b
+
+
+## Puts a _button's icon on the right edge (an arrow pointing on).
+func _icon_right(b: Button) -> void:
+	var ic: Control = b.get_node_or_null("Icon")
+	if ic == null:
+		return
+	var w := ic.offset_right - ic.offset_left
+	ic.anchor_left = 1.0
+	ic.anchor_right = 1.0
+	ic.offset_left = -30 - w
+	ic.offset_right = -30
+
+
+func _set_icon(b: Button, icon: String) -> void:
+	var ic: TextureRect = b.get_node_or_null("Icon")
+	if ic:
+		ic.texture = _ui(icon)
 
 
 func _round_button(icon: String, side: float) -> Button:
@@ -1102,7 +1166,10 @@ func _make_theme() -> Theme:
 		th.set_stylebox("pressed", pair[0], _box_tex(pair[1], [0, 0, 0, 0], [pad + 3, pad + 7, pad + 3, pad - 3], Color(0.82, 0.82, 0.82)))
 		th.set_stylebox("disabled", pair[0], n2)
 		th.set_stylebox("focus", pair[0], StyleBoxEmpty.new())
-	var panel: StyleBox = _box_tex("panel", [52, 78, 52, 52], [44, 70, 44, 44])
+	# the plain frame only: the snow and holly on top are separate pieces (see _panel)
+	var panel: StyleBox = _box_tex("panel_frame", [56, 56, 56, 56], [44, 58, 44, 44])
+	if panel == null:
+		panel = _box_tex("panel", [52, 78, 52, 52], [44, 70, 44, 44])
 	if panel == null:
 		var pf := StyleBoxFlat.new()
 		pf.bg_color = Color("13263a")

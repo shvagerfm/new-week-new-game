@@ -1,6 +1,6 @@
 # Deck the Tree (Прикрась ялинку)
 
-An elf decorates a Christmas tree, tier by tier. Each tier of the tree spins in front of the elf; tap to throw an ornament onto it. Throw every ornament the tier needs without hitting one that is already hanging. When a tier is full it rises onto the tree and the next, smaller tier comes in. Finish every tier and the tree is decorated, star on top.
+An elf decorates a Christmas tree, tier by tier. Each tier of the tree spins in front of the elf; tap to throw an ornament onto it. Throw every ornament the tier needs without hitting one that is already hanging. When a tier is full the camera seems to rise up the tree: the finished tier swells and fades below, the next, smaller tier comes up from the middle, and golden sparks carry the finished tier onto the small 3D tree in the corner. Finish every tier and the tree is decorated, star on top.
 
 Portrait (720×1280), touch first. Ukrainian and English.
 
@@ -49,9 +49,10 @@ All ads go through the `Ads` autoload; a test ad stands in until an SDK is chose
 | `game.gd` | One level: spin, throws, collisions, boosters, bosses, drawing |
 | `levels.gd` | The 50 levels (5 worlds × 10) and how tiers are built from each entry |
 | `rotor.gd` | Spin programs: steady, reversing, pulsing, random |
-| `tree_art.gd`, `views.gd`, `quiver_view.gd` | The growing tree, the title/win tree, the ornaments-left column |
+| `tree_art.gd`, `views.gd`, `quiver_view.gd` | The growing tree, the title/win tree, the ornaments left: real colours on a gold cord, the next one in a slot with the count |
 | `art.gd`, `art/PROMPTS.md` | Optional PNG art and the ChatGPT prompts to make it |
 | `art/ui/`, `art/UI-PROMPTS.md` | Menu and UI skins (buttons, panel, ribbon, level nodes, booster icons, boss bar) and their prompts |
+| `art/PANEL-PROMPTS.md`, `art/split_panel.py` | The popup window in separate pieces (9-slice frame, snow cap, holly corner) so nothing stretches |
 | `fonts/` | Nunito ExtraBold (text) and Lobster (titles), both SIL Open Font License |
 | `ads/` | Rewarded ad wrapper, mock provider, template for a real SDK |
 | `sfx/make_sfx.py` | Generates the sound effects (`python3 sfx/make_sfx.py`, needs numpy) |
