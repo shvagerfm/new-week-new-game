@@ -89,34 +89,48 @@ func _build_ground(size: Vector2) -> void:
 		tex = Art.tex("intro/bg_top_forest")
 	_ground_is_bg = tex != null and tex == Art.tex("intro/bg_top_" + theme_name)
 	# The level's picture, laid on the ground exactly where the final top view
-	# frames it, with a ring of copies around it (their fir trees at the edges
-	# join up into a forest) and a plain of snow of its colour beyond, out to
-	# the horizon. An odd number of tiles keeps one centred on the screen.
+	# frames it, with a plain of its colour beyond, out to the horizon.
+	# Outdoors a ring of copies goes round it (their fir trees at the edges join
+	# up into a forest). The workshop is one room: no copies, its picture fades
+	# at the rim into a wooden floor of the colour of its edges.
 	var tile := size / PXU
-	var n := 1 if g.level.get("theme", "") == "workshop" else 3  # one room, not three
-	var plain := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = tile * n
-	plain.mesh = pm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if tex:
-		mat.albedo_texture = tex
-	else:
-		mat.albedo_color = Color("dfe8f6")
-	mat.texture_repeat = true
-	mat.uv1_scale = Vector3(n, n, 1)
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	plain.material_override = mat
-	_vp.add_child(plain)
+	var indoor: bool = g.level.get("theme", "") == "workshop"
 	var snow := Color("dfe8f6")
 	if tex:
 		var img := tex.get_image()
 		if img:
 			if img.is_compressed():
 				img.decompress()
-			img.resize(1, 1, Image.INTERPOLATE_BILINEAR)
-			snow = img.get_pixel(0, 0)
+			if indoor:
+				snow = _edge_colour(img)
+			else:
+				img.resize(1, 1, Image.INTERPOLATE_BILINEAR)
+				snow = img.get_pixel(0, 0)
+	var plain := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	plain.mesh = pm
+	if indoor and tex:
+		pm.size = tile
+		var sm := ShaderMaterial.new()
+		sm.shader = _rim_shader()
+		sm.set_shader_parameter("tex", tex)
+		sm.set_shader_parameter("rim", snow)
+		sm.set_shader_parameter("width", Vector2(0.06, 0.06 * tile.x / tile.y))
+		plain.material_override = sm
+	else:
+		var n := 3  # odd: one tile stays centred on the screen
+		pm.size = tile * n
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		if tex:
+			mat.albedo_texture = tex
+		else:
+			mat.albedo_color = snow
+		mat.texture_repeat = true
+		mat.uv1_scale = Vector3(n, n, 1)
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		plain.material_override = mat
+	_vp.add_child(plain)
 	var far := MeshInstance3D.new()
 	var fm := PlaneMesh.new()
 	fm.size = Vector2(600, 600)
@@ -127,6 +141,41 @@ func _build_ground(size: Vector2) -> void:
 	mat2.albedo_color = snow
 	far.material_override = mat2
 	_vp.add_child(far)
+
+
+## Unshaded picture that fades into a flat colour over its outer rim.
+static func _rim_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
+uniform vec4 rim : source_color;
+uniform vec2 width = vec2(0.05);
+void fragment() {
+	vec2 d = min(UV, 1.0 - UV) / width;
+	float k = smoothstep(0.0, 1.0, min(d.x, d.y));
+	ALBEDO = mix(rim.rgb, texture(tex, UV).rgb, k);
+}
+"""
+	return sh
+
+
+## The average colour of a picture's outer rim (a few pixels deep).
+static func _edge_colour(img: Image) -> Color:
+	var w := img.get_width()
+	var h := img.get_height()
+	var sum := Color(0, 0, 0, 0)
+	var cnt := 0
+	var step := maxi(1, mini(w, h) / 64)
+	for d in [2, 6]:
+		for x in range(0, w, step):
+			sum += img.get_pixel(x, d) + img.get_pixel(x, h - 1 - d)
+			cnt += 2
+		for y in range(0, h, step):
+			sum += img.get_pixel(d, y) + img.get_pixel(w - 1 - d, y)
+			cnt += 2
+	return Color(sum.r / cnt, sum.g / cnt, sum.b / cnt)
 
 
 ## t: 0 front .. 1 top. The camera hangs on a crane: it circles up around a
