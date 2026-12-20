@@ -198,8 +198,10 @@ func _layout(at_t: float) -> void:
 		top = 215.0  # the boss health bar sits under the title
 	var bottom := vp.y - 330.0
 	var cy := clampf(vp.y * 0.34, top + base_r + STICK + 10.0, bottom - base_r - STICK - 60.0)
-	center = Vector2(vp.x * 0.5 + sin(at_t * 1.25) * tier.get("move", 0.0), cy)
-	radius = base_r * (1.0 + tier.get("pulse", 0.0) * sin(at_t * 2.2))
+	# during the intro the tree stands still; sway and breathing start with the spin
+	var k := smoothstep(3.0, INTRO_LEN, intro_t) if state == INTRO else 1.0
+	center = Vector2(vp.x * 0.5 + sin(at_t * 1.25) * tier.get("move", 0.0) * k, cy)
+	radius = base_r * (1.0 + tier.get("pulse", 0.0) * sin(at_t * 2.2) * k)
 
 
 func elf_pos() -> Vector2:
@@ -360,7 +362,8 @@ func _process(delta: float) -> void:
 		var p := clampf(transition_t / TRANS, 0.0, 1.0)
 		rise += dt * 1300.0 * sin(p * PI)
 		_old.rot += deg_to_rad(_old.spd) * dt
-		if transition_t >= TRANS:
+		# the last tier has nothing to rise to: go on once it has faded away
+		if transition_t >= TRANS or (_final and transition_t >= TRANS * 0.8):
 			_old = {}
 			if _final:
 				_win()
@@ -704,11 +707,11 @@ func _draw() -> void:
 	var tier_xf := Transform2D(0.0, Vector2(wob, wob), 0.0, center * (1.0 - wob) + kick)
 	if state == TRANSITION and not _old.is_empty():
 		_draw_rise(theme, tier_xf)
-	else:
+	elif state != WON:  # the finished tree has risen away: don't pop its top tier back
 		_xf = tier_xf
 		draw_set_transform_matrix(_xf)
 		_draw_tier(theme, center, radius)
-	if glow > 0.0 and state != TRANSITION:
+	if glow > 0.0 and state != TRANSITION and state != WON:
 		draw_circle(center, radius * 1.03, Color(1.0, 0.88, 0.45, 0.28 * glow))
 	_xf = Transform2D.IDENTITY
 	_alpha = 1.0
